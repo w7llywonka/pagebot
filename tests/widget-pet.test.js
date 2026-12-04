@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -12,7 +13,7 @@ const browserTest = chromium ? test : test.skip;
 const widget = await readFile(new URL('../public/widget.html', import.meta.url), 'utf8');
 const bookmarkletSource = await readFile(new URL('../bookmarklet.js', import.meta.url), 'utf8');
 const ORIGIN = 'https://pagebot.example.test';
-const THEMES = ['auto', 'ember', 'paper', 'midnight', 'forest', 'dusk', 'sakura', 'terminal', 'pond', 'orbit', 'void', 'arcade', 'glass', 'clear'];
+const THEMES = ['clear', 'winter', 'galaxy'];
 // Elthen's original Idle frame 0, translated by (-3, -9) in a transparent 26×26 canvas. Calculated
 // independently from the downloaded PNG, with fully transparent RGB normalized as Canvas does.
 const ELTHEN_IDLE_SHA256 = '8cf80a80b8df1a5857b62e077f26504a9b67c80505fde038d79bb606fe3b69e3';
@@ -24,9 +25,9 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 const boot = {
-  authed: true, who: 'user', theme: 'ember', lockMinutes: 0,
+  authed: true, who: 'user', theme: 'winter', lockMinutes: 0,
   user: { id: 1, name: 'Test reader', status: 'trusted', allowWeb: true, passcode: true },
-  prefs: { theme: 'ember', model: 'haiku', web: false },
+  prefs: { theme: 'winter', model: 'haiku', web: false },
   limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 },
   models: [{ key: 'haiku', label: 'Haiku' }],
 };
@@ -34,7 +35,7 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
 const done = { t: 'done', conversationId: 42, model: 'haiku', usage: { in: 50, out: 20 }, stop: 'end_turn' };
 const ANSWER = 'The article argues that small teams ship faster because they talk less and decide more, and it backs that with three case studies.';
 
-async function fixture(t, { bookmark = 13, reduced = false, store = {}, theme = 'ember', chatGate, events = [{ t: 'd', v: ANSWER }, done], chatStatus = 200, viewport = { width: 1280, height: 800 }, clock = false, seed } = {}) {
+async function fixture(t, { bookmark = 13, reduced = false, store = {}, theme = 'winter', chatGate, events = [{ t: 'd', v: ANSWER }, done], chatStatus = 200, viewport = { width: 1280, height: 800 }, clock = false, seed } = {}) {
   const context = await browser.newContext({ reducedMotion: reduced ? 'reduce' : 'no-preference', viewport });
   context.setDefaultTimeout(5000);
   const state = { requests: [], errors: [] };
@@ -57,6 +58,7 @@ async function fixture(t, { bookmark = 13, reduced = false, store = {}, theme = 
       });
     </script></body></html>`;
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url());
     const json = value => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: hostPage });
@@ -525,7 +527,7 @@ browserTest('hovering the panda makes it wave and look toward the pointer; left 
   await cv.locator('xpath=self::*[@data-state="wake" or @data-state="idle"]').waitFor({ timeout: 2000 });
 });
 
-browserTest('all 14 themes show the whole panda, unclipped, in a see-through frame', async t => {
+browserTest('all three themes show the whole panda, unclipped, in a see-through frame', async t => {
   for (const theme of THEMES) {
     const f = await fixture(t, { reduced: true, theme, store: { pb_theme: theme } });
     await f.minimize();

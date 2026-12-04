@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -13,7 +14,7 @@ const widget = await readFile(new URL('../public/widget.html', import.meta.url),
 const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
 const bookmarkletSource = await readFile(new URL('../bookmarklet.js', import.meta.url), 'utf8');
 const ORIGIN = 'https://pagebot.example.test';
-const NEW_THEMES = ['pond', 'orbit', 'void', 'arcade'];
+const NEW_THEMES = ['winter', 'galaxy'];
 let browser;
 before(async () => {
   if (chromium) browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
@@ -21,9 +22,9 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 const boot = {
-  authed: true, who: 'user', theme: 'ember', lockMinutes: 0,
+  authed: true, who: 'user', theme: 'winter', lockMinutes: 0,
   user: { id: 1, name: 'Test reader', status: 'trusted', allowWeb: true, passcode: false },
-  prefs: { theme: 'ember', model: 'haiku', web: false },
+  prefs: { theme: 'winter', model: 'haiku', web: false },
   limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 },
   models: [{ key: 'haiku', label: 'Haiku' }],
 };
@@ -36,7 +37,7 @@ const answer = [{ t: 'd', v: RICH.join('') }, { t: 'done', conversationId: 42, m
 
 // Opens the widget the way people meet it: inside a host page (the real bookmarklet makes the iframe), or on /chat.
 // bookmark: the bookmarklet's VERSION (the panel's ?v=), so 11 is a new bookmark and 8 an old one.
-async function fixture(t, { standalone = false, theme = 'ember', viewport = { width: 1440, height: 900 }, reduced = false, bookmark = 11, store = {},
+async function fixture(t, { standalone = false, theme = 'winter', viewport = { width: 1440, height: 900 }, reduced = false, bookmark = 11, store = {},
   screen, bootGate, chatGate, bootExtra = {}, boxed } = {}) {
   const context = await browser.newContext({ reducedMotion: reduced ? 'reduce' : 'no-preference', viewport, ...(screen && { screen }) });
   context.setDefaultTimeout(5000);
@@ -58,6 +59,7 @@ async function fixture(t, { standalone = false, theme = 'ember', viewport = { wi
     </script>${boxed ? `<iframe id="__pagebot" title="Pagebot" src="${ORIGIN}/widget?v=${bookmark}" style="position:fixed;right:0;bottom:0;width:${boxed.w}px;height:${boxed.h}px;border:0"></iframe>` : ''}
     </body></html>`;
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url());
     const json = value => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: hostPage });
@@ -130,7 +132,7 @@ const CONTRAST = `(() => {
   window.__contrast = { rgba, ratio, over, bgOf, colorOf, of: el => ratio(colorOf(el), bgOf(el)) };
 })()`;
 
-browserTest('the theme lists agree: the server accepts every theme the panel offers, and the four new ones are among them', () => {
+browserTest('the theme lists agree: the server accepts every theme the panel offers, and Winter and Galaxy are among them', () => {
   const panel = [...widget.slice(widget.indexOf('const THEMES = ['), widget.indexOf('const light = matchMedia')).matchAll(/^\s*\['([a-z]+)'/gm)].map(m => m[1]);
   const theirs = /const THEMES = \[([^\]]+)\]/.exec(server)[1].split(',').map(s => s.trim().replace(/'/g, ''));
   assert.deepEqual(panel, theirs);
@@ -143,8 +145,7 @@ browserTest('each new theme is in the picker, applies to the panel, is saved as 
   await f.ready();
   await f.frame.locator('#setBtn').click();
   await f.frame.locator('#tab-appearance').click(); // the picker is in Settings > Appearance
-  assert.equal(await f.frame.locator('.themes .sw').count(), 14);
-  await f.frame.locator('.more-themes summary').click();
+  assert.equal(await f.frame.locator('.themes .sw').count(), 3);
   for (const name of NEW_THEMES) {
     await f.frame.locator(`.sw[data-t=${name}]`).click();
     assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), name);
@@ -154,12 +155,12 @@ browserTest('each new theme is in the picker, applies to the panel, is saved as 
   }
   // the first frame after a reload already has the theme, before the server has answered
   const gate = deferred();
-  const g = await fixture(t, { store: { pb_theme: 'orbit' }, bootGate: gate, theme: 'orbit' });
-  assert.equal(await g.frame.evaluate(() => document.documentElement.dataset.theme), 'orbit');
+  const g = await fixture(t, { store: { pb_theme: 'galaxy' }, bootGate: gate, theme: 'galaxy' });
+  assert.equal(await g.frame.evaluate(() => document.documentElement.dataset.theme), 'galaxy');
   gate.resolve();
   await g.ready();
-  assert.equal(await g.frame.evaluate(() => document.documentElement.dataset.theme), 'orbit');
-  assert.equal(await g.frame.locator('.sw[data-t=orbit]').count(), 1);
+  assert.equal(await g.frame.evaluate(() => document.documentElement.dataset.theme), 'galaxy');
+  assert.equal(await g.frame.locator('.sw[data-t=galaxy]').count(), 1);
 });
 
 browserTest('Settings keeps its sections and exposes curated finishes with accurate previews', async t => {
@@ -171,12 +172,11 @@ browserTest('Settings keeps its sections and exposes curated finishes with accur
   for (const old of ['today’s limit', 'notes for websites', 'your / commands', 'answer length', 'passcode']) assert.ok(headings.includes(old), old);
   assert.deepEqual(await f.frame.locator('#stabs [role=tab] b').allInnerTexts(), ['Answers', 'Look & feel', 'Site notes & shortcuts', 'Clicking for you', 'Your chats & files', 'Privacy', 'Account', 'Your usage', 'Help & shortcuts']);
   await f.frame.locator('#tab-appearance').click();
-  await f.frame.locator('.more-themes summary').click();
   const names = await f.frame.locator('.themes .sw .nm').allInnerTexts();
-  assert.deepEqual(names, ['Auto', 'Cocoa', 'Cream', 'Tide', 'Forest', 'Plum', 'Blossom', 'Terminal', 'Pond', 'Blueprint', 'Olive', 'Arcade', 'Glass', 'Clear']);
+  assert.deepEqual(names, ['Clear', 'Winter', 'Galaxy']);
   // a swatch carries its theme's colours, like the older ones
-  assert.equal(await f.frame.locator('.sw[data-t=pond]').evaluate(e => e.style.getPropertyValue('--sw-acc')), '#8ddcc2');
-  assert.equal(await f.frame.locator('.sw[data-t=void]').evaluate(e => e.style.getPropertyValue('--sw-acc')), '#d8dc96');
+  assert.equal(await f.frame.locator('.sw[data-t=winter]').evaluate(e => e.style.getPropertyValue('--sw-acc')), '#b1ddf5');
+  assert.equal(await f.frame.locator('.sw[data-t=galaxy]').evaluate(e => e.style.getPropertyValue('--sw-acc')), '#dfbbfb');
 });
 
 browserTest('every solid finish has readable text: the palette pairs and the real components, all at WCAG 4.5 or better', async t => {
@@ -223,7 +223,7 @@ browserTest('every solid finish has readable text: the palette pairs and the rea
     return out;
   }, { name });
   const failures = [];
-  for (const name of ['ember', 'paper', 'midnight', 'forest', 'dusk', 'sakura', 'terminal', ...NEW_THEMES]) {
+  for (const name of NEW_THEMES) {
     await f.frame.evaluate(n => { document.documentElement.dataset.theme = n; }, name);
     await f.settle();
     const r = await checks(name);
@@ -234,9 +234,9 @@ browserTest('every solid finish has readable text: the palette pairs and the rea
   assert.deepEqual(failures, []);
 });
 
-browserTest('solid finishes have no decorative texture layers; transparent modes retain their behavior', async t => {
+browserTest('wallpapers use one canvas layer and Clear retains its transparent behavior', async t => {
   const f = await fixture(t); await f.ready();
-  for (const name of ['ember', 'paper', 'midnight', 'forest', 'dusk', 'sakura', ...NEW_THEMES]) {
+  for (const name of NEW_THEMES) {
     const result = await f.frame.evaluate(n => {
       document.documentElement.dataset.theme = n;
       const body = getComputedStyle(document.body);
@@ -244,7 +244,7 @@ browserTest('solid finishes have no decorative texture layers; transparent modes
     }, name);
     assert.equal(result.before, 'none', name); assert.equal(result.after, 'none', name); assert.equal(result.image, 'none', name);
   }
-  for (const theme of ['glass', 'clear']) {
+  for (const theme of ['clear']) {
     const r = await f.frame.evaluate(n => { document.documentElement.dataset.theme = n; return getComputedStyle(document.body).backgroundColor; }, theme);
     assert.match(r, /^rgba/, `${theme} still has a transparent background`);
   }
@@ -290,19 +290,18 @@ browserTest('a slow boot cannot keep the splash up; reduced motion also schedule
   gate.resolve(); await f.ready();
 });
 
-browserTest('theme keyboard navigation reaches additional finishes and restores a saved legacy finish', async t => {
+browserTest('theme keyboard navigation reaches every finish and migrates a retired saved theme', async t => {
   const f = await fixture(t); await f.ready();
   await f.frame.locator('#setBtn').click(); await f.frame.locator('#tab-appearance').click();
-  await f.frame.locator('.sw[data-t=sakura]').focus();
+  await f.frame.locator('.sw[data-t=winter]').focus();
   await f.page.keyboard.press('ArrowRight');
-  assert.equal(await f.frame.evaluate(() => document.activeElement.dataset.t), 'terminal');
-  assert.equal(await f.frame.locator('.more-themes').getAttribute('open'), '');
+  assert.equal(await f.frame.evaluate(() => document.activeElement.dataset.t), 'galaxy');
   await f.page.keyboard.press('Enter');
-  assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), 'terminal');
+  assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), 'galaxy');
   const g = await fixture(t, { store: { pb_theme: 'orbit' }, theme: 'orbit' }); await g.ready();
+  assert.equal(await g.frame.evaluate(() => document.documentElement.dataset.theme), 'winter');
   await g.frame.locator('#setBtn').click(); await g.frame.locator('#tab-appearance').click();
-  assert.equal(await g.frame.locator('.sw[data-t=orbit]').isVisible(), true);
-  assert.equal(await g.frame.locator('.sw[data-t=orbit]').getAttribute('aria-checked'), 'true');
+  assert.equal(await g.frame.locator('.sw[data-t=winter]').getAttribute('aria-checked'), 'true');
 });
 
 browserTest('the big layout switches on with the panel: a centred reading column and bigger type at half-screen, a comfortable composer when narrow', async t => {
@@ -336,12 +335,12 @@ browserTest('the big layout switches on with the panel: a centred reading column
   assert.ok(Math.abs(w.gutter - 320) <= 1 && Math.abs(w.botLeft - w.gutter) <= 1, `the column is centred: ${w.gutter} / ${w.botLeft}`);
   assert.ok(w.msgFont >= 16, `type ${w.msgFont}`);
   assert.ok(w.boxWidth <= 788 && w.boxWidth > 700 && Math.abs(w.boxLeft - (1400 - w.boxWidth) / 2) <= 2, `message box ${w.boxWidth} at ${w.boxLeft}`);
-  assert.equal(w.hd, 52);
+  assert.equal(w.hd, 56);
   assert.ok(w.qMin >= 52);
   // narrow: exactly what it always was (14px type, 12px of side space, the box the full width less its padding, 46px header)
   assert.equal(n.msgFont, 14);
   assert.ok(n.gutter >= 12 && n.gutter < 13, `side space ${n.gutter}`);
-  assert.equal(n.hd, 46);
+  assert.equal(n.hd, 56);
   assert.ok(n.qMin >= 52, 'the narrow composer leaves comfortable room for input');
   assert.ok(n.boxWidth >= 355 && n.boxWidth <= 360, `box ${n.boxWidth}`);
   assert.ok(n.botWidth <= 356);

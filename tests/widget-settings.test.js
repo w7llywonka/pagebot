@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -19,12 +20,12 @@ after(async () => { await browser?.close(); });
 const ORIGIN = 'https://pagebot.example.test';
 const CATS = ['general', 'appearance', 'memory', 'actions', 'files', 'privacy', 'account', 'usage', 'about'];
 const TITLES = ['Answers', 'Look & feel', 'Site notes & shortcuts', 'Clicking for you', 'Your chats & files', 'Privacy', 'Account', 'Your usage', 'Help & shortcuts'];
-const THEMES = ['auto', 'ember', 'paper', 'midnight', 'forest', 'dusk', 'sakura', 'terminal', 'pond', 'orbit', 'void', 'arcade', 'glass', 'clear'];
+const THEMES = ['clear', 'winter', 'galaxy'];
 const done = { t: 'done', conversationId: 42, model: 'haiku', usage: { in: 50, out: 20 }, stop: 'end_turn' };
 const cmd = (name, prompt, starter = false) => ({ name, prompt, starter, updatedAt: '2026-01-01T00:00:00.000Z' });
 
 // width: the panel's width (below 560 it drills in, from 560 it has two panes); hostV: the bookmark's version (the panel's ?v=)
-async function fixture(t, { width = 720, height = 760, standalone = false, who = 'user', hostV = 12, theme = 'ember', reduced = true, user = {}, prefs = {}, quota, commands = [],
+async function fixture(t, { width = 720, height = 760, standalone = false, who = 'user', hostV = 12, theme = 'winter', reduced = true, user = {}, prefs = {}, quota, commands = [],
   memories = [], version = 11, store = {}, pdfs = [], chats = 3, models = [{ key: 'haiku', label: 'Haiku' }, { key: 'sonnet', label: 'Sonnet' }], limits = { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 } } = {}) {
   const context = await browser.newContext({ reducedMotion: reduced ? 'reduce' : 'no-preference', viewport: standalone ? { width, height } : { width: width + 40, height: height + 40 } });
   context.setDefaultTimeout(5000);
@@ -50,6 +51,7 @@ async function fixture(t, { width = 720, height = 760, standalone = false, who =
     commands: state.commands, commandLimits: { maxCommands: 50, maxPrompt: 2000, maxStarters: 3, reserved: ['new', 'web', 'page', 'screenshot', 'region', 'settings', 'help', 'summarize', 'keypoints', 'simple', 'history', 'pdf', 'actions'] },
   });
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url()), method = request.method();
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: hostPage });
@@ -230,23 +232,23 @@ browserTest('Appearance: theme changes persist through the prefs route, with nam
   const f = await fixture(t, { width: 720 });
   await f.opens(); await f.go('appearance');
   assert.equal(await f.frame.locator('.themes .sw').count(), THEMES.length);
-  assert.equal(await f.frame.locator('.sw .ds').first().innerText(), 'Follows your device', 'each swatch says what it is');
-  const pv = await f.frame.locator('.sw[data-t=ember] .pv').evaluate(e => e.getBoundingClientRect().height);
+  assert.equal(await f.frame.locator('.sw .ds').first().innerText(), 'The page shines through', 'each swatch says what it is');
+  const pv = await f.frame.locator('.sw[data-t=winter] .pv').evaluate(e => e.getBoundingClientRect().height);
   assert.ok(pv >= 60, `a bigger preview: ${pv}px`);
-  await f.frame.locator('.sw[data-t=midnight]').click();
-  assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), 'midnight');
-  assert.deepEqual(f.reqs('/api/prefs').at(-1).body, { theme: 'midnight' });
-  assert.equal(await f.frame.evaluate(() => localStorage.getItem('pb_theme')), 'midnight');
-  assert.equal(await f.frame.locator('.sw[data-t=midnight]').getAttribute('aria-checked'), 'true');
+  await f.frame.locator('.sw[data-t=winter]').click();
+  assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), 'winter');
+  assert.deepEqual(f.reqs('/api/prefs').at(-1).body, { theme: 'winter' });
+  assert.equal(await f.frame.evaluate(() => localStorage.getItem('pb_theme')), 'winter');
+  assert.equal(await f.frame.locator('.sw[data-t=winter]').getAttribute('aria-checked'), 'true');
   // one tab stop (the chosen swatch); arrows move between the rest; Enter picks
   assert.equal(await f.frame.locator('.sw[tabindex="0"]').count(), 1);
-  await f.frame.locator('.sw[data-t=midnight]').focus();
+  await f.frame.locator('.sw[data-t=winter]').focus();
   await f.page.keyboard.press('ArrowRight');
-  assert.equal(await f.frame.evaluate(() => document.activeElement.dataset.t), 'forest');
-  assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), 'midnight', 'moving does not pick');
+  assert.equal(await f.frame.evaluate(() => document.activeElement.dataset.t), 'galaxy');
+  assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), 'winter', 'moving does not pick');
   await f.page.keyboard.press('Enter');
-  await f.frame.waitForFunction(() => document.documentElement.dataset.theme === 'forest');
-  assert.deepEqual(f.reqs('/api/prefs').at(-1).body, { theme: 'forest' });
+  await f.frame.waitForFunction(() => document.documentElement.dataset.theme === 'galaxy');
+  assert.deepEqual(f.reqs('/api/prefs').at(-1).body, { theme: 'galaxy' });
 });
 
 browserTest('Appearance: Animations overrides the system setting, and is remembered in this browser only', async t => {
@@ -536,7 +538,7 @@ browserTest('keyboard: arrows move through the categories, Esc closes a confirma
   assert.equal(await n.vis('#cat-appearance'), true);
 });
 
-for (const theme of ['glass', 'clear']) browserTest(`${theme}: the sheet has a backing and hides the chat behind it, wide and narrow`, async t => {
+for (const theme of ['clear']) browserTest(`${theme}: the sheet has a backing and hides the chat behind it, wide and narrow`, async t => {
   for (const width of [720, 300]) {
     const f = await fixture(t, { width, theme });
     await f.frame.locator('#q').fill('something behind the sheet');
@@ -557,9 +559,9 @@ browserTest('every theme draws Settings with readable text (WCAG 4.5), and nothi
   const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
   const bad = [];
-  for (const theme of THEMES.filter(x => x !== 'glass' && x !== 'clear')) {
+  for (const theme of THEMES.filter(x => x !== 'clear' && x !== 'clear')) {
     const probe = await f.frame.evaluate(async theme2 => {
-      document.documentElement.dataset.theme = theme2 === 'auto' ? 'ember' : theme2;
+      document.documentElement.dataset.theme = theme2 === 'auto' ? 'winter' : theme2;
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))); // let the colours settle
       const rgb = s => (s.match(/[\d.]+/g) || []).map(Number);
       const over = (top, bottom) => { const a = top[3] ?? 1; return [0, 1, 2].map(i => Math.round(top[i] * a + bottom[i] * (1 - a))); };
@@ -579,7 +581,7 @@ browserTest('every theme draws Settings with readable text (WCAG 4.5), and nothi
   assert.deepEqual(bad, []);
   // glass and clear are checked for their backing above; here every theme at 300px has no sideways scroll in any category
   for (const theme of THEMES) {
-    await f.frame.evaluate(x => { document.documentElement.dataset.theme = x === 'auto' ? 'ember' : x; }, theme);
+    await f.frame.evaluate(x => { document.documentElement.dataset.theme = x === 'auto' ? 'winter' : x; }, theme);
     for (const c of ['appearance', 'memory', 'privacy']) {
       await f.go(c);
       const over = await f.frame.evaluate(() => { const b = document.querySelector('#sbody'); return b.scrollWidth - b.clientWidth; });

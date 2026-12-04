@@ -19,7 +19,7 @@ const PUB = path.join(__dirname, 'public');
 const PORT = process.env.PORT || 3000;
 // pagebot's version. It's written into the bookmark people drag from the homepage, so raise it by one to release an
 // update: panels opened from an older bookmark then send people to the homepage to drag the new one.
-const VERSION = 14; // 14: preserve complete page paragraphs within the overall extraction budget; 13: Minimize turns the panel into a little red panda, a see-through 120 px frame (see README, “The panda”); 12: page actions use the browser toolset: screenshots, coordinates, keys, and a page tree that sees into shadow DOM and frames (see README, “Page actions”); 11: the panel opens half-screen sized, worked out from the window (see README, “Size”); 10: the bookmarklet's page-action checks got stricter (see README, “Page actions”)
+const VERSION = 15; // 15: phone-style shared interface, image-guided themes and appearance settings; 14: preserve complete page paragraphs within the overall extraction budget; 13: Minimize turns the panel into a little red panda, a see-through 120 px frame (see README, “The panda”); 12: page actions use the browser toolset: screenshots, coordinates, keys, and a page tree that sees into shadow DOM and frames (see README, “Page actions”); 11: the panel opens half-screen sized, worked out from the window (see README, “Size”); 10: the bookmarklet's page-action checks got stricter (see README, “Page actions”)
 // Claude's web search tool versions differ per model.
 const MODELS = {
   haiku: { id: process.env.HAIKU_MODEL || process.env.MODEL || 'claude-haiku-5-5', label: 'Haiku 5.5', search: 'web_search_20250305' },
@@ -64,9 +64,9 @@ const SEARCH_USD = 0.01; // $10 per 1,000 web searches
 const SEARCH_TOKENS = 3000; // rough prompt tokens one search's results add, for estimates
 
 // prefs are what the panel changes; limits cap each question. Both live in the settings table.
-const THEMES = ['auto', 'ember', 'paper', 'midnight', 'forest', 'dusk', 'sakura', 'terminal', 'pond', 'orbit', 'void', 'arcade', 'glass', 'clear'];
+const THEMES = ['clear', 'winter', 'galaxy'];
 const DEFAULT_MODEL = !process.env.ANTHROPIC_API_KEY && OPENAI_KEY ? 'openai' : 'haiku';
-const DEFAULT_PREFS = { theme: 'ember', model: DEFAULT_MODEL, web: false, actions: false, actionsAuto: false }; // actionsAuto: page actions skip permissions
+const DEFAULT_PREFS = { theme: 'winter', model: DEFAULT_MODEL, web: false, actions: false, actionsAuto: false }; // actionsAuto: page actions skip permissions
 const LIMIT_RANGES = { maxTokens: [256, 100000], pageTokens: [500, 50000], maxSearches: [1, 10] }; // no answer may exceed 100,000 tokens
 const DEFAULT_LIMITS = { maxTokens: clampInt(process.env.MAX_TOKENS || 100000, ...LIMIT_RANGES.maxTokens), pageTokens: 5000, maxSearches: 3 };
 const LOCK_CHOICES = [0, 1, 5, 15, 30, 60, 240, 1440]; // passcode auto-lock after N idle minutes (0 = never)
@@ -818,6 +818,7 @@ app.get(['/', '/install'], (req, res) => {
   sendEncoded(req, res, v, { ...pageHeaders(c, "'none'").headers, ...HOME_HEADERS }); // never stored, so no validator
 });
 // the panel loads inside any site's page (that's what the bookmarklet does); everything else refuses to be framed
+app.use('/assets', express.static(path.join(PUB, 'assets'), { maxAge: '1d', dotfiles: 'deny', index: false }));
 app.get('/widget', (req, res) => sendPage(req, res, 'widget.html', '* chrome-extension:'));
 app.get('/extension', (req, res) => sendPage(req, res, 'extension.html'));
 app.get('/extension.zip', limit(20, 'extension-download'), (req, res) => sendExtensionZip(res, publicOrigin(req), VERSION));

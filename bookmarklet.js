@@ -23,9 +23,9 @@ P.bounds();
 /* v13 pet: a see-through frame (no radius, shadow or blur) that may be bigger than the panda while its bubble shows; it keeps the panda put and only slides to stay on screen */
 var pt=P.min&&P.pet;
 s.left=s.top="auto";s.right=(pt?Math.min(P.r,vw-w):P.r)+"px";s.bottom=(pt?Math.min(P.b,vh-h):P.b)+"px";s.width=w+"px";s.height=h+"px";
-s.borderRadius=pt?"0":P.min?P.mh/2+"px":"14px";
+s.borderRadius=pt?"0":P.min?P.mh/2+"px":"24px";
 }
-s.boxShadow=P.full||P.clear||P.min&&P.pet?"none":dk?"-10px 0 36px rgba(0,0,0,.3)":P.glass?"0 12px 40px rgba(0,0,0,.25),inset 0 0 0 1px rgba(255,255,255,.4),inset 0 1px 0 rgba(255,255,255,.6)":"0 10px 40px rgba(0,0,0,.45)";
+s.boxShadow=P.full||P.clear||P.min&&P.pet?"none":dk?"-10px 0 36px rgba(0,0,0,.3)":P.glass?"0 12px 40px rgba(0,0,0,.25),inset 0 0 0 1px rgba(255,255,255,.4),inset 0 1px 0 rgba(255,255,255,.6)":"0 12px 40px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.12)";
 s.backdropFilter=P.glass&&!P.full&&!(P.min&&P.pet)?"blur(10px) saturate(1.7)":"";s.setProperty("-webkit-backdrop-filter",s.backdropFilter);
 if(now){void f.offsetWidth;s.transition=TR;}
 };

@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -17,9 +18,9 @@ after(async () => { await browser?.close(); });
 
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n', 'latin1');
 const boot = (user = {}) => ({
-  authed: true, who: 'user', theme: 'ember', lockMinutes: 0, version: 8,
+  authed: true, who: 'user', theme: 'winter', lockMinutes: 0, version: 8,
   user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowPdf: true, passcode: false, ...user },
-  prefs: { theme: 'ember', model: 'haiku', web: false },
+  prefs: { theme: 'winter', model: 'haiku', web: false },
   limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 },
   models: [{ key: 'haiku', label: 'Haiku 5.5' }, { key: 'sonnet', label: 'Sonnet 5.5' }, { key: 'openrouter', label: 'Muse Spark 1.3' }],
 });
@@ -43,6 +44,7 @@ async function fixture(t, { standalone = false, user, prefs, events, upload, mod
       });
     </script><iframe title="Pagebot" src="https://pagebot.example.test/widget?v=8" style="width:440px;height:840px;border:0"></iframe></body></html>`;
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url());
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: hostPage });

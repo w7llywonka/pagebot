@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -38,6 +39,7 @@ async function bm(t) {
   context.setDefaultTimeout(5000);
   const requests = [];
   await context.route('**/*', route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const url = new URL(route.request().url());
     requests.push(url.href);
     if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: hostile });
@@ -106,9 +108,9 @@ browserTest('fields named only by aria-labelledby, by dots drawn over text, or b
 
 // ---- the approval card ----
 const boot = {
-  authed: true, who: 'user', theme: 'ember', lockMinutes: 0,
+  authed: true, who: 'user', theme: 'winter', lockMinutes: 0,
   user: { id: 1, name: 'Test reader', status: 'trusted', allowWeb: true, allowActions: true, passcode: false },
-  prefs: { theme: 'ember', model: 'haiku', web: false, actions: true, actionsAuto: false },
+  prefs: { theme: 'winter', model: 'haiku', web: false, actions: true, actionsAuto: false },
   limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 },
   models: [{ key: 'haiku', label: 'Haiku' }],
 };
@@ -143,6 +145,7 @@ async function panel(t, prefs = {}) {
     });
   </script><iframe title="Pagebot" src="https://pagebot.example.test/widget?v=12" style="width:440px;height:840px;border:0"></iframe></body></html>`;
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url());
     const json = value => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: hostPage });

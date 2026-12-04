@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -17,9 +18,9 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 const account = {
-  authed: true, who: 'user', theme: 'ember', lockMinutes: 0, version: 7,
+  authed: true, who: 'user', theme: 'winter', lockMinutes: 0, version: 7,
   user: { name: 'Test reader', status: 'trusted', allowWeb: true, allowSonnet: true, passcode: false },
-  prefs: { theme: 'ember', model: 'haiku', web: false },
+  prefs: { theme: 'winter', model: 'haiku', web: false },
   limits: { maxTokens: 2048, maxTokensCap: 8000, pageTokens: 5000, maxSearches: 3 },
   models: [{ key: 'haiku', label: 'Haiku' }],
   quota: { pct: 42 },
@@ -34,6 +35,7 @@ async function fixture(t, { boot = account, events, chatStatus = 200, chatBody }
   t.after(async () => { await context.close(); assert.deepEqual(errors, [], 'no browser errors or unexpected requests'); });
   await context.addInitScript(() => localStorage.setItem('pb_token', 'test-session'));
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const url = new URL(route.request().url());
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.pathname === '/chat') return route.fulfill({ contentType: 'text/html', body: widget });

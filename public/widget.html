@@ -7,11 +7,18 @@
 <script>
 // paint the last-used theme on the first frame (the server's choice arrives a moment later)
 (function () {
-  var t = 'ember';
+  var t = 'winter';
   try { t = localStorage.getItem('pb_theme') || t; } catch (e) {}
-  if (t === 'auto') t = matchMedia('(prefers-color-scheme: light)').matches ? 'paper' : 'ember';
-  if (new URLSearchParams(location.search).get('host') === 'extension' && (t === 'glass' || t === 'clear')) t = 'ember';
+  if (!['clear', 'winter', 'galaxy'].includes(t)) t = 'winter';
+  if (new URLSearchParams(location.search).get('host') === 'extension' && t === 'clear') t = 'winter';
   document.documentElement.setAttribute('data-theme', t);
+  try {
+    var a = JSON.parse(localStorage.getItem('pb_appearance_v1') || '{}'), rs = document.documentElement.style;
+    if ([13,14,16,18].includes(a.size)) rs.setProperty('--text-scale', String(a.size/14));
+    if (typeof a.dim === 'number') rs.setProperty('--wall-dim', String(Math.max(0,Math.min(80,a.dim))/100));
+    if (typeof a.blur === 'number') rs.setProperty('--wall-blur', Math.max(0,Math.min(20,a.blur))+'px');
+  } catch (e) {}
+
   try { var m = localStorage.getItem('pb_motion'); if (m === 'less') document.documentElement.classList.add('calm'); else if (m === 'full') document.documentElement.classList.add('motion-full'); } catch (e) {}
   try { var q = /[?&]density=(compact|comfortable)/.exec(location.search); if (q) localStorage.setItem('pb_density', q[1]); if (localStorage.getItem('pb_density') === 'compact') document.documentElement.classList.add('dense'); } catch (e) {} // Settings > Appearance > Density (?density= is for tests and debugging)
   if (window.parent === window) document.documentElement.classList.add('nohost');
@@ -70,8 +77,8 @@
   addEventListener('click', E.close); addEventListener('keydown', E.close);
   // Glass and Clear need the bookmark before the panel is seen as well (it blurs the page behind, or drops the panel's
   // shadow), so that request goes out right behind 'ready', as when the main script said both in one go. Its answer (is
-  // the page behind light or dark?) goes on <html> here, and the main script carries on from it (E.look, see syncGlass).
-  var th = document.documentElement.getAttribute('data-theme'), look = th === 'glass' && hostV >= 4 ? 'glass' : th === 'clear' && hostV >= 6 ? 'clear' : '';
+  // the page behind light or dark?) goes on <html> here, and the main script carries on from it (E.look, see syncClear).
+  var th = document.documentElement.getAttribute('data-theme'), look = th === 'clear' && hostV >= 6 ? 'clear' : '';
   var seen = new MutationObserver(function () {
     if (!document.body) return;
     seen.disconnect();
@@ -85,7 +92,6 @@
       removeEventListener('message', got);
       if (E.look !== look) return;
       var root = document.documentElement;
-      if (look === 'glass') root.setAttribute('data-blur', '1');
       root.setAttribute('data-page', e.data.light ? 'light' : 'dark');
     };
     addEventListener('message', got); setTimeout(function () { removeEventListener('message', got); }, 1500); // (as long as the main script waits)
@@ -95,21 +101,11 @@
 })();
 </script>
 <style>
-:root{--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--hd:46px;font:14px/1.45 var(--font)}
-
-:root[data-theme=midnight]{color-scheme:dark}
-:root[data-theme=forest]{color-scheme:dark}
-:root[data-theme=dusk]{color-scheme:dark}
-
-/* Glass: the panel goes see-through and the bookmarklet blurs the page behind it.
-   White text on dark pages, dark text on light pages (data-page comes from the bookmarklet). */
-:root[data-theme=glass]{color-scheme:light;--bg:transparent;--text:#fff;--code:rgba(0,0,0,.24)}
-:root[data-theme=glass][data-page=light]{--code:rgba(255,255,255,.6)}
+:root{--font:Inter,ui-sans-serif,system-ui,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--hd:46px;font:14px/1.45 var(--font)}
 /* Clear: no panel at all, just the words and controls over the page. No tint, no blur, no shadow.
    A thin halo keeps text readable over anything; white on dark pages, dark on light ones (data-page comes from the bookmarklet). */
 :root[data-theme=clear]{color-scheme:light;--bg:transparent;--panel:transparent;--line:rgba(255,255,255,.32);--text:#fff;--muted:rgba(255,255,255,.82);--err:#ffb4a9;--code:transparent;--focus:rgba(255,255,255,.7);--hc:rgba(0,0,0,.9)}
 :root[data-theme=clear][data-page=light]{--line:rgba(17,19,26,.28);--focus:rgba(17,19,26,.45);--hc:rgba(255,255,255,.95)}
-:root[data-theme=terminal]{color-scheme:dark;--font:var(--mono);font-size:13px}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text)}
 body{display:flex;flex-direction:column;overflow:hidden;position:relative}
@@ -118,18 +114,6 @@ button,input,textarea{font:inherit;color:inherit}
 a{color:var(--accent)}
 [hidden]{display:none!important}
 body.tt,body.tt>:not(#boot),body.tt>:not(#boot) *{transition-property:background-color,border-color,color!important;transition-duration:.2s!important}
-
-/* glass surfaces */
-:root[data-theme=glass] body{text-shadow:0 1px 2px rgba(0,0,0,.3);scrollbar-color:rgba(255,255,255,.35) transparent}
-:root[data-theme=glass][data-page=light] body{text-shadow:0 1px 0 rgba(255,255,255,.4);scrollbar-color:rgba(17,19,26,.25) transparent}
- /* older bookmarks can't blur the page, so stay readable */
-:root[data-theme=glass] body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.2),rgba(255,255,255,0) 36%,rgba(255,255,255,0) 64%,rgba(255,255,255,.08))}
-:root[data-theme=glass] header{background:rgba(255,255,255,.05)}
-:root[data-theme=glass] .msg.bot,:root[data-theme=glass] .box,:root[data-theme=glass] .pad button{box-shadow:inset 0 1px 0 rgba(255,255,255,.28)}
-:root[data-theme=glass] .menu,:root[data-theme=glass] #sheet,:root[data-theme=glass] #wrap,:root[data-theme=glass] #jump{background:var(--pop);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4)}
-:root[data-theme=glass] #boot .bg{background:rgba(16,18,26,.5);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
-:root[data-theme=glass][data-page=light] #boot .bg{background:rgba(255,255,255,.5)}
-:root[data-theme=glass] .send,:root[data-theme=glass] .go{box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 45%,transparent)}
 /* clear surfaces: everything that would be a box is see-through, and the words carry a halo instead */
 :root[data-theme=clear] body{background:transparent;text-shadow:0 0 2px var(--hc),0 0 6px var(--hc);scrollbar-color:var(--line) transparent}
 :root[data-theme=clear] :is(button,input,textarea){text-shadow:inherit}
@@ -144,9 +128,7 @@ body.tt,body.tt>:not(#boot),body.tt>:not(#boot) *{transition-property:background
 /* pop-ups sit over the chat, so they get a plain backing (no blur) to stay legible; the settings sheet, history and PDFs hide the chat behind them instead (see the settings block) */
 :root[data-theme=clear] .menu,:root[data-theme=clear] .rbar,:root[data-theme=clear] #jump,:root[data-theme=clear] .cc{background:var(--pop);text-shadow:none}
 :root[data-theme=clear] .menu svg,:root[data-theme=clear] .rbar svg,:root[data-theme=clear] #jump svg{filter:none}
-:root[data-theme=clear] #wrap{background:var(--pop);text-shadow:none}
-/* on /chat and in the pop-up window there's no page behind, so glass and clear sit on a colorful backdrop */
-:root.nohost[data-theme=glass],:root.nohost[data-theme=clear]{background:radial-gradient(60% 50% at 15% 20%,#5b7cff 0,transparent 70%),radial-gradient(50% 45% at 85% 25%,#c35bff 0,transparent 70%),radial-gradient(55% 50% at 70% 85%,#ff7a9c 0,transparent 70%),radial-gradient(50% 50% at 20% 85%,#2ec5b6 0,transparent 70%),#1a1d2e;background-attachment:fixed}
+:root[data-theme=clear] #wrap{background:var(--pop);text-shadow:none}:root.nohost[data-theme=clear]{background:radial-gradient(60% 50% at 15% 20%,#5b7cff 0,transparent 70%),radial-gradient(50% 45% at 85% 25%,#c35bff 0,transparent 70%),radial-gradient(55% 50% at 70% 85%,#ff7a9c 0,transparent 70%),radial-gradient(50% 50% at 20% 85%,#2ec5b6 0,transparent 70%),#1a1d2e;background-attachment:fixed}
 
 /* header */
 header{flex:none;display:flex;align-items:center;padding:0 6px 0 12px;border-bottom:1px solid var(--line);user-select:none;-webkit-user-select:none;position:relative;z-index:3}
@@ -187,7 +169,6 @@ body.min .mstat.busy,body.min .mstat.new{display:inline-flex}
 .msg ul,.msg ol{margin:4px 0 7px;padding-left:20px}
 .msg .lh{color:var(--muted);font-size:.86em}
 
-
 .msg blockquote{margin:4px 0 7px;padding:1px 0 1px 9px}
 .msg hr{border:0;border-top:1px solid var(--line);margin:9px 0}
 .msg .tw{overflow-x:auto;margin:6px 0 8px;scrollbar-width:thin}
@@ -197,7 +178,6 @@ body.min .mstat.busy,body.min .mstat.new{display:inline-flex}
 .msg th.c,.msg td.c{text-align:center}
 .msg th.r,.msg td.r{text-align:right}
 .msg blockquote:last-child,.msg .tw:last-child{margin-bottom:0}
-:root[data-theme=glass][data-page=light] .msg :is(th,td,blockquote,hr){border-color:rgba(17,19,26,.2)}
 .cb{position:relative;margin:6px 0}
 .cb pre{margin:0}
 .cc{position:absolute;top:5px;right:5px;user-select:none;-webkit-user-select:none;cursor:pointer;transition:opacity .12s}
@@ -290,9 +270,6 @@ textarea:focus,input:focus{border-color:var(--focus)}
 .pv i{position:absolute;left:9px;top:9px;width:9px;height:9px;border-radius:50%;background:var(--sw-acc)}
 .pv u{position:absolute;left:9px;bottom:20px;width:42px;height:4px;border-radius:2px;background:var(--sw-text);opacity:.45;box-shadow:0 8px 0 var(--sw-text)}
 .pv b{position:absolute;right:9px;top:21px;width:38px;height:16px;border-radius:9px;background:var(--sw-user)}
-.sw[data-t=auto] .pv{background:linear-gradient(135deg,#141414 50%,#faf9f5 50%)}
-.sw[data-t=glass] .pv{background:linear-gradient(135deg,#5b7cff,#c35bff 55%,#ff7a9c)}
-.sw[data-t=glass] .pv::before{content:"";position:absolute;inset:6px;border-radius:5px;background:rgba(255,255,255,.26);box-shadow:inset 0 0 0 1px rgba(255,255,255,.55),inset 0 1px 0 rgba(255,255,255,.8)}
 .sw[data-t=clear] .pv{background:repeating-conic-gradient(#9aa0ad 0 25%,#c9ccd4 0 50%) 0 0/10px 10px}
 .sw[data-t=clear] .pv u{opacity:1;box-shadow:0 8px 0 var(--sw-text),0 0 2px #000,0 8px 2px #000}
 .sw[data-t=clear] .pv b{box-shadow:inset 0 0 0 1.5px #fff}
@@ -317,7 +294,7 @@ textarea:focus,input:focus{border-color:var(--focus)}
 /* slash commands: the list above the message box (it's a .menu, so glass and clear give it their backing) */
 .menu.slash{right:10px;min-width:0;display:flex;flex-direction:column;padding:4px}
 body.standalone #composer .menu.slash{right:14px}
-:root:is([data-theme=glass],[data-theme=clear]) .menu.slash{background-image:linear-gradient(var(--pop),var(--pop))} /* a second layer: the list is long and sits over the chat's own text */
+:root:is([data-theme=clear]) .menu.slash{background-image:linear-gradient(var(--pop),var(--pop))} /* a second layer: the list is long and sits over the chat's own text */
 .slash .sl{position:relative;max-height:min(264px,calc(100vh - 170px));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .slash .mh{color:var(--muted);font-weight:650}
 .slash .sl button{padding:5px 9px;gap:9px}
@@ -484,11 +461,10 @@ kbd{font:600 11.5px/1.2 var(--mono);padding:3px 7px;border:1px solid var(--line)
 }
 @media (pointer:coarse){.tg{width:50px;height:30px}.tg::after{}.tg[aria-checked=true]::after{}#sheet .seg button{min-height:38px}#sheet .ghost{min-height:40px}.stab{padding-block:12px}}
 /* glass and clear: the page shows through them, so the sheet gets a real backing (history's idea), and the cards a faint tint of their own */
-:root:is([data-theme=glass],[data-theme=clear]) #sheet :is(.card,#quotaSec,#stabs,.sw,.aopt){background:color-mix(in srgb,var(--text) 7%,transparent)}
-:root:is([data-theme=glass],[data-theme=clear]) #sheet :is(input[type=text],input[type=password],textarea,select,kbd){background:color-mix(in srgb,var(--text) 8%,transparent)}
+:root:is([data-theme=clear]) #sheet :is(.card,#quotaSec,#stabs,.sw,.aopt){background:color-mix(in srgb,var(--text) 7%,transparent)}
+:root:is([data-theme=clear]) #sheet :is(input[type=text],input[type=password],textarea,select,kbd){background:color-mix(in srgb,var(--text) 8%,transparent)}
 :root[data-theme=clear] #sheet svg{filter:none}
 :root[data-theme=clear] #sheet .awarn{background:var(--pop)}
-
 
 /* lock screen */
 #login{flex:1;display:none;flex-direction:column;align-items:center;justify-content:center;padding:16px 24px;text-align:center;overflow-y:auto;outline:none}
@@ -750,9 +726,8 @@ body.docked:not(.min) header{cursor:default}
 
 /* chat history: a sheet over the chat, like settings */
 #hist,#pdfs{position:absolute;left:0;right:0;top:var(--hd);bottom:0;z-index:2;background:var(--bg);display:flex;flex-direction:column;animation:sheetIn .2s cubic-bezier(.2,.8,.2,1)}
-:root[data-theme=glass] #hist,:root[data-theme=glass] #pdfs{background:var(--pop);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4)}
 :root[data-theme=clear] #hist,:root[data-theme=clear] #pdfs{background:var(--pop);text-shadow:none} /* a list to read, so it gets a backing like Wrapped's: page text showed through the rows */
-:root:is([data-theme=glass],[data-theme=clear]) :is(body.sheet,body.hist,body.pdfs)>:is(#log,#composer,#ann,#rst,#upd){visibility:hidden} /* the chat ghosted through the sheet between the rows */
+:root:is([data-theme=clear]) :is(body.sheet,body.hist,body.pdfs)>:is(#log,#composer,#ann,#rst,#upd){visibility:hidden} /* the chat ghosted through the sheet between the rows */
 body.hist #jump,body.pdfs #jump{display:none}
 :root[data-theme=clear] #sheet{background:var(--pop) linear-gradient(var(--pop),var(--pop));text-shadow:none} /* a page of settings to read, so it gets a backing like history's: page text showed through the cards */
 .title .name{min-width:0;overflow:hidden;text-overflow:ellipsis} /* gives way to the header buttons in a narrow panel */
@@ -815,12 +790,9 @@ body.hist #jump,body.pdfs #jump{display:none}
 #drop{position:fixed;inset:6px;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:16px;border:2px dashed var(--accent);border-radius:14px;background:var(--pop,color-mix(in srgb,var(--bg) 92%,transparent));color:var(--text);text-align:center;pointer-events:none;text-shadow:none;animation:fadeIn .12s ease both}
 #drop b{font-size:15px}
 #drop span{font-size:12.5px;color:var(--muted)}
-:root[data-theme=glass] #drop{background:rgba(26,28,38,.94)} /* no blur here: a second backdrop filter over the panel's own tears in Chrome */
-:root[data-theme=glass][data-page=light] #drop{background:rgba(250,251,255,.95)}
 .cite.pg{border-radius:5px}
 .cpop{position:fixed;z-index:30;max-width:min(320px,calc(100vw - 16px));max-height:45vh;overflow-y:auto;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--pop,var(--panel));color:var(--text);font-size:12.5px;line-height:1.45;box-shadow:0 10px 28px rgba(0,0,0,.3);animation:menuIn .12s ease both;overflow-wrap:anywhere}
 .cpop .cw{margin-top:6px;font-size:11.5px;color:var(--muted);font-weight:600}
-:root[data-theme=glass] .cpop{-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4)}
 :root[data-theme=clear] .cpop{text-shadow:none}
 
 /* full-page chat at /chat */
@@ -834,7 +806,7 @@ body.standalone #pageBtn,body.standalone #pagePill{display:none!important}
 @media (max-width:780px){body.standalone{border:0}}
 /* page actions: the 🖱 Actions pill, step lines and approval cards in answers, and the permission setting */
 
-:root:is([data-theme=paper],[data-theme=sakura],[data-page=light]){--warn:#9a5a00}
+:root:is([data-page=light]){--warn:#9a5a00}
 .pill .au{font-size:10px;font-weight:750;letter-spacing:.4px;text-transform:uppercase;color:var(--warn)}
 .pill.auto{border-color:color-mix(in srgb,var(--warn) 70%,var(--line))}
 .astep{display:flex;gap:5px;align-items:baseline}
@@ -860,7 +832,6 @@ body.standalone #pageBtn,body.standalone #pagePill{display:none!important}
 .acard button:hover{border-color:var(--focus)}
 .acard .aok{background:var(--accent);border-color:transparent;color:var(--on-accent);font-weight:600}
 :root[data-theme=clear] .acard{background:var(--pop);text-shadow:none}
-:root[data-theme=glass] .acard{background:var(--pop)}
 .aopts{display:flex;flex-direction:column;gap:6px}
 .aopt{display:flex;flex-direction:column;gap:1px;width:100%;text-align:left;background:none;border:1px solid var(--line);border-radius:10px;padding:8px 11px;cursor:pointer;color:var(--muted);font-size:12px}
 .aopt b{color:var(--text);font-size:13px;font-weight:600}
@@ -904,18 +875,12 @@ body.dragging #pet{cursor:grabbing}
   :root{--hd:52px}
   header{padding-left:var(--gut)}
 
-
-
-
-
   .msg{padding:11px 15px;border-radius:16px}
-
 
   .msg p{margin-bottom:9px}
 
   .msg pre{padding:11px 13px}
   .msg th,.msg td{padding:6px 11px}
-
 
   .tags,.meta{font-size:11.5px}
   /* the message box: roomier, and as wide as the reading column */
@@ -927,8 +892,6 @@ body.dragging #pet{cursor:grabbing}
   #q{font-size:calc(1em + var(--grow));max-height:220px}
   .bar{gap:6px}
   .tb{padding:0 8px;font-size:13px}
-
-
 
   .menu{min-width:260px}
   .menu button{font-size:13.5px}
@@ -945,7 +908,7 @@ body.dragging #pet{cursor:grabbing}
   #histList>*{grid-column:1/-1}
   #histList>.hrow{grid-column:auto;border-radius:12px;padding-right:4px}
   #histList>.hrow:hover,#histList>.hrow:focus-within{background:var(--chip-on);border-color:var(--focus)}
-  :root:is([data-theme=glass],[data-theme=clear]) #histList>.hrow{background:var(--pop)} /* the cards need a solid-ish backing over the see-through sheet */
+  :root:is([data-theme=clear]) #histList>.hrow{background:var(--pop)} /* the cards need a solid-ish backing over the see-through sheet */
   .hopen{padding:11px 12px;gap:3px}
   .htitle{font-size:calc(13.5px + var(--grow))}
 
@@ -979,8 +942,7 @@ body.standalone #wrap{max-width:780px;margin-inline:auto;border-inline:1px solid
 #boot.out .orb .pbl{opacity:0;transform:translateX(-50%) translateY(-14px)}
 #boot .bg::after{content:"";position:absolute;inset:0;background:var(--accent);opacity:.12;pointer-events:none;
   -webkit-mask-image:var(--m-d25),radial-gradient(52% 46% at 50% 40%,#000,transparent 78%);mask-image:var(--m-d25),radial-gradient(52% 46% at 50% 40%,#000,transparent 78%);
-  -webkit-mask-size:8px 8px,100% 100%;mask-size:8px 8px,100% 100%;-webkit-mask-repeat:repeat,no-repeat;mask-repeat:repeat,no-repeat;-webkit-mask-composite:source-in;mask-composite:intersect}
-:root[data-theme=glass] #boot .bg::after,:root[data-theme=clear] #boot .bg::after{display:none}
+  -webkit-mask-size:8px 8px,100% 100%;mask-size:8px 8px,100% 100%;-webkit-mask-repeat:repeat,no-repeat;mask-repeat:repeat,no-repeat;-webkit-mask-composite:source-in;mask-composite:intersect}:root[data-theme=clear] #boot .bg::after{display:none}
 .wl{display:grid;place-items:center;margin-bottom:2px}
 #wait:not(.in) .hg{display:none}
 #wait.in .wl{display:none}
@@ -997,13 +959,11 @@ body.standalone #wrap{max-width:780px;margin-inline:auto;border-inline:1px solid
    Two tiers like the rest of the panel: under 560px wide, then 560px and up (the big tier), where the reading column keeps its width.
    ===================================================================================================== */
 :root.dense{--hd:40px;--grow:calc(clamp(0px,.6vw - 3px,2.5px)*.7);--gut:max(clamp(10px,2.6vw,22px),calc((100vw - var(--col))/2));font-size:13px;line-height:1.4}
-:root.dense[data-theme=terminal]{font-size:12px}
 :root.dense body.standalone{--hd:46px}
 
 /* the chat */
 :root.dense #log{padding-block:8px;gap:6px}
 :root.dense .empty{font-size:calc(12.5px + var(--grow))}
-
 
 :root.dense .starters button{font-size:calc(12px + var(--grow)*.5)}
 :root.dense .msg{padding-inline:10px}
@@ -1051,7 +1011,6 @@ body.standalone #wrap{max-width:780px;margin-inline:auto;border-inline:1px solid
 
 /* settings, history, your PDFs */
 :root.dense #sheet{--sg:12px;--fs:calc(12.5px + var(--grow)*.5);--fh:calc(11px + var(--grow)*.4)}
-:root.dense[data-theme=terminal] #sheet{--fs:12px}
 :root.dense .shin{height:42px}
 :root.dense .sec{margin-bottom:16px}
 :root.dense .sec>h3{margin-bottom:6px}
@@ -1121,7 +1080,6 @@ body.standalone #wrap{max-width:780px;margin-inline:auto;border-inline:1px solid
   :root.dense .msg pre{padding:8px 11px}
   :root.dense .msg th,:root.dense .msg td{padding:4px 9px}
 
-
   :root.dense .note{font-size:12px}
   :root.dense .tags,:root.dense .meta{font-size:11px}
   :root.dense #composer{padding-bottom:12px}
@@ -1167,10 +1125,9 @@ body.standalone #wrap{max-width:780px;margin-inline:auto;border-inline:1px solid
 #att.marked img{border-color:var(--accent)}
 :root[data-theme=clear] #inkBtn{background:var(--pop);text-shadow:none}
 #ink{position:absolute;inset:0;z-index:8;display:flex;flex-direction:column;background:var(--bg);color:var(--text);animation:sheetIn .2s cubic-bezier(.2,.8,.2,1)}
-:root[data-theme=glass] #ink{background:var(--pop);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4)}
 :root[data-theme=clear] #ink{background:var(--pop);text-shadow:none}
 :root[data-theme=clear] #ink svg{filter:none}
-:root:is([data-theme=glass],[data-theme=clear]) body.ink>:not(#ink){visibility:hidden} /* the chat ghosted through the sheet */
+:root:is([data-theme=clear]) body.ink>:not(#ink){visibility:hidden} /* the chat ghosted through the sheet */
 #ink .inkbar{flex:none;display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
 #ink .inkbar b{flex:1;min-width:0;text-align:center;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #ink .inkx{min-height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:none;cursor:pointer;font-weight:550}
@@ -1179,14 +1136,13 @@ body.standalone #wrap{max-width:780px;margin-inline:auto;border-inline:1px solid
 #ink .inkconf{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 8px;padding:7px 10px;font-size:12.5px;border-bottom:1px solid var(--line);background:var(--chip-on)}
 #ink .inkconf .inkx{min-height:28px;padding:0 10px;font-size:12.5px}
 #ink .inkconf .inkx.bad{border-color:color-mix(in srgb,var(--err) 55%,var(--line));color:var(--err)}
-#ink .inkstage{flex:1;min-height:90px;position:relative;overflow:hidden;background:var(--code)}
-:root[data-theme=glass] #ink .inkstage,:root[data-theme=clear] #ink .inkstage{background:rgba(0,0,0,.32)}
+#ink .inkstage{flex:1;min-height:90px;position:relative;overflow:hidden;background:var(--code)}:root[data-theme=clear] #ink .inkstage{background:rgba(0,0,0,.32)}
 #ink .inkfit{position:absolute;inset:10px;display:grid;place-items:center}
 #ink .inkbox{position:relative;line-height:0}
 #inkCv{display:block;touch-action:none;cursor:crosshair;border-radius:3px;box-shadow:0 0 0 1px var(--line),0 4px 18px rgba(0,0,0,.35);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #inkCv.sel{cursor:default}
 #inkCv:focus-visible,#ink :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#inkText{position:absolute;margin:0;padding:0;border:0;border-radius:2px;resize:none;overflow:hidden;white-space:pre;background:rgba(127,127,127,.16);outline:1px dashed var(--accent)!important;outline-offset:2px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:700;line-height:1.2;min-width:2ch}
+#inkText{position:absolute;margin:0;padding:0;border:0;border-radius:2px;resize:none;overflow:hidden;white-space:pre;background:rgba(127,127,127,.16);outline:1px dashed var(--accent)!important;outline-offset:2px;font-family:Inter,ui-sans-serif,system-ui,sans-serif;font-weight:700;line-height:1.2;min-width:2ch}
 #ink .inktools{flex:none;border-top:1px solid var(--line);padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:6px;align-items:center}
 #ink .inkrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 6px;max-width:100%}
 #ink .inkgrp{display:flex;align-items:center;gap:3px}
@@ -1198,7 +1154,7 @@ body.standalone #wrap{max-width:780px;margin-inline:auto;border-inline:1px solid
 #ink .inkb.txt{width:auto;padding:0 10px;font-size:12.5px}
 #ink .inkc{width:28px;height:28px;border-radius:50%;padding:0;border:2px solid color-mix(in srgb,var(--text) 40%,transparent);background:var(--c);cursor:pointer}
 #ink .inkc[aria-checked=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
-:root:is([data-theme=glass],[data-theme=clear]) #ink .inkc[aria-checked=true]{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--accent)}
+:root:is([data-theme=clear]) #ink .inkc[aria-checked=true]{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--accent)}
 #ink .inkz i{display:block;border-radius:50%;background:currentColor}
 #ink .inksep{width:1px;height:22px;background:var(--line);margin:0 2px}
 #ink .inkhint{flex:none;font-size:11.5px;color:var(--muted);text-align:center;padding:0 10px 2px;min-height:15px}
@@ -1210,27 +1166,9 @@ body.standalone #wrap{max-width:780px;margin-inline:auto;border-inline:1px solid
 /* Cozy and clear: warm surfaces, one friendly accent per theme, round shapes, plain type. No texture or gradient layers on
    solid themes, no new animation loops; motion is short opacity/transform transitions that the calm classes switch off. */
 /* ---- tokens: --tint is a soft fill for cards, chips and icon buttons; --edge outlines fields (3:1); --err-tint and --warn-tint back notes */
-:root{--display:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--r-sm:10px;--r-md:12px;--r-lg:16px;--r-xl:20px;--r-pill:999px;--col:760px;
+:root{--display:var(--font);--r-sm:10px;--r-md:12px;--r-lg:16px;--r-xl:20px;--r-pill:999px;--col:760px;
   --lift:0 1px 2px rgb(0 0 0 / .16),0 6px 18px rgb(0 0 0 / .14);--pop-shadow:0 16px 40px rgb(0 0 0 / .4),0 2px 6px rgb(0 0 0 / .2);--ring:0 0 0 3px color-mix(in srgb,var(--accent) 24%,transparent);
-  color-scheme:dark;--bg:#1f1915;--panel:#28201b;--tint:#30261f;--user:#3d2e25;--code:#17120f;--chip-on:#43312a;--line:#3a2e27;--edge:#8a7263;--text:#f6ece2;--muted:#c8b4a4;--accent:#f4a882;--on-accent:#2c160b;--err:#ffab9c;--warn:#f2bd66;--err-tint:#3d2320;--warn-tint:#3a2d1a;--focus:#8a7263}
-:root[data-theme=paper]{color-scheme:light;--bg:#fbf5ec;--panel:#fffbf5;--tint:#f5eadc;--user:#f8e1cf;--code:#f3e8da;--chip-on:#f6dcc8;--line:#ecdccb;--edge:#9f826c;--text:#3a2a20;--muted:#735a4a;--accent:#933d1a;--on-accent:#fff;--err:#b0261c;--warn:#875000;--err-tint:#fae3dc;--warn-tint:#f9ead0;--focus:#9f826c}
-:root[data-theme=midnight]{--bg:#13222a;--panel:#1a2c35;--tint:#203540;--user:#25404d;--code:#0e1a20;--chip-on:#29495a;--line:#2b414c;--edge:#6f8f9c;--text:#e7f1f3;--muted:#a6c0c9;--accent:#8fd6df;--on-accent:#0a2a30;--err:#ffa99c;--warn:#f0c070;--err-tint:#3a2428;--warn-tint:#33301f;--focus:#6f8f9c}
-:root[data-theme=forest]{--bg:#161f19;--panel:#1e2a22;--tint:#243329;--user:#2c3f31;--code:#111812;--chip-on:#30483a;--line:#2c3b30;--edge:#71907a;--text:#e8f0e6;--muted:#adc1ad;--accent:#a6d99d;--on-accent:#10260f;--err:#ffab9c;--warn:#f0c070;--err-tint:#3a2522;--warn-tint:#33301f;--focus:#71907a}
-:root[data-theme=dusk]{--bg:#221a24;--panel:#2c222f;--tint:#342839;--user:#432f47;--code:#19131b;--chip-on:#4a3350;--line:#3d2f41;--edge:#8f7895;--text:#f3e9f3;--muted:#c8b1ca;--accent:#eab4dc;--on-accent:#33152b;--err:#ffab9c;--warn:#f0c070;--err-tint:#41242b;--warn-tint:#3a2f22;--focus:#8f7895}
-:root[data-theme=sakura]{color-scheme:light;--bg:#fdf4f5;--panel:#fffafa;--tint:#f9e8eb;--user:#fbdde4;--code:#f7e9ec;--chip-on:#f7d7df;--line:#f0d6dc;--edge:#a37f89;--text:#3e2229;--muted:#7a5059;--accent:#982d54;--on-accent:#fff;--err:#b0261c;--warn:#875000;--err-tint:#fbe1dc;--warn-tint:#f9ebd3;--focus:#a37f89}
-:root[data-theme=terminal]{--bg:#0c110c;--panel:#111911;--tint:#152015;--user:#1a2b1b;--code:#080c08;--chip-on:#1c341f;--line:#203220;--edge:#4f7d52;--text:#bff5bc;--muted:#86c287;--accent:#6ae884;--on-accent:#04160a;--err:#ff9a8a;--warn:#f0c46a;--err-tint:#2c1814;--warn-tint:#2a2612;--focus:#4f7d52;--display:var(--mono);--r-lg:10px;--r-xl:12px}
-:root[data-theme=pond]{--bg:#13211f;--panel:#1a2c29;--tint:#203632;--user:#24423c;--code:#0e1917;--chip-on:#284a43;--line:#29403b;--edge:#6b928a;--text:#e5f2ee;--muted:#a5c4bc;--accent:#8ddcc2;--on-accent:#0b2b22;--err:#ffab9c;--warn:#f0c070;--err-tint:#38262a;--warn-tint:#30301f;--focus:#6b928a}
-:root[data-theme=orbit]{--bg:#142238;--panel:#1b2c47;--tint:#213452;--user:#28426a;--code:#0f1a2c;--chip-on:#2c4770;--line:#2b4166;--edge:#7891b8;--text:#eaf2ff;--muted:#a9bedd;--accent:#93c8ff;--on-accent:#0b2244;--err:#ffab9c;--warn:#f0c070;--err-tint:#3a2430;--warn-tint:#33301f;--focus:#7891b8}
-:root[data-theme=void]{--bg:#21221a;--panel:#2b2c22;--tint:#323428;--user:#3c3f2d;--code:#181912;--chip-on:#444832;--line:#393b2d;--edge:#8b8e70;--text:#f0f0e2;--muted:#c2c4a8;--accent:#d8dc96;--on-accent:#2a2f0e;--err:#ffab9c;--warn:#f0c070;--err-tint:#3b2622;--warn-tint:#36321d;--focus:#8b8e70}
-:root[data-theme=arcade]{--bg:#1a1730;--panel:#231f3d;--tint:#2a2647;--user:#352f5c;--code:#13112a;--chip-on:#3a3366;--line:#332e55;--edge:#857fb8;--text:#f1efff;--muted:#bcb7e0;--accent:#ff9ad2;--on-accent:#3b0a27;--err:#ffab9c;--warn:#f0c070;--err-tint:#3b2433;--warn-tint:#363020;--focus:#857fb8}
-:root:is([data-theme=paper],[data-theme=sakura]){--lift:0 1px 2px rgb(60 30 10 / .06),0 6px 18px rgb(60 30 10 / .07);--pop-shadow:0 14px 36px rgb(40 20 8 / .2),0 2px 6px rgb(40 20 8 / .08)}
-/* Glass: a warm tint behind the words, strong enough to read over bright pictures. Clear: the panel stays see-through, but each
-   message, the greeting, the banners and the message box get a plain backing (--pop, no blur), so page text never runs through them. */
-:root[data-theme=glass]{--panel:rgb(255 255 255 / .08);--tint:rgb(255 255 255 / .1);--edge:rgb(255 255 255 / .72);--err-tint:rgb(120 30 20 / .55);--warn-tint:rgb(120 80 10 / .55);--accent:#ffd2b8;--on-accent:#3a1708;--err:#ffcdc4;--warn:#ffd98f;--user:rgb(255 196 163 / .18);--chip-on:rgb(255 255 255 / .14);--pop:rgb(38 27 22 / .92);--line:rgb(255 255 255 / .2);--muted:rgb(255 255 255 / .86);--focus:rgb(255 255 255 / .72)}
-:root[data-theme=glass][data-page=light]{--panel:rgb(255 255 255 / .4);--tint:rgb(255 255 255 / .5);--edge:rgb(58 38 28 / .7);--err-tint:rgb(250 220 210 / .88);--warn-tint:rgb(249 234 208 / .88);--text:#2a1c15;--muted:rgb(42 28 21 / .82);--accent:#7a3214;--err:#9e2016;--warn:#6e4000;--on-accent:#fff;--user:rgb(248 214 192 / .8);--chip-on:rgb(255 255 255 / .74);--pop:rgb(255 251 246 / .95);--line:rgb(58 38 28 / .14);--focus:rgb(58 38 28 / .55)}
-:root[data-theme=glass] body{background:rgb(30 22 18 / .68)}
-:root[data-theme=glass][data-page=light] body{background:rgb(255 250 244 / .72)}
-:root[data-theme=glass]:not([data-blur]):not(.nohost) body{background:rgb(30 22 18 / .9)}
+  color-scheme:dark}
 :root[data-theme=clear]{--tint:var(--pop);--edge:rgb(255 255 255 / .7);--err-tint:rgb(70 26 20 / .95);--warn-tint:rgb(66 48 18 / .95);--accent:#ffc3a3;--on-accent:#3a1708;--chip-on:rgb(70 52 44 / .95);--pop:rgb(32 24 20 / .93);--user:rgb(92 68 56 / .95)}
 :root[data-theme=clear][data-page=light]{--edge:rgb(58 38 28 / .6);--warn:#7a4800;--err:#a3221a;--err-tint:rgb(252 226 218 / .96);--warn-tint:rgb(250 236 212 / .96);--text:#2a1c15;--muted:rgb(42 28 21 / .8);--accent:#933d1a;--on-accent:#fff;--chip-on:rgb(246 222 204 / .96);--user:rgb(246 222 204 / .96);--pop:rgb(255 251 246 / .95)}
 :root[data-theme=clear] :is(.msg,.empty,#ann,#rst,#upd,.box,.note){background:var(--pop);text-shadow:none}
@@ -1239,9 +1177,7 @@ body.standalone #wrap{max-width:780px;margin-inline:auto;border-inline:1px solid
 :root[data-theme=clear] .empty{padding:20px;border-radius:var(--r-xl)}
 :root[data-theme=clear] .note{padding:4px 12px;border-radius:var(--r-pill)}
 :root[data-theme=clear] :is(.msg,.empty,.box,#ann,#rst,#upd) svg,:root[data-theme=clear] header svg{filter:none}
-:root[data-theme=clear] header{background:var(--pop);text-shadow:none}
-:root[data-theme=glass] :is(.starters button,#histList>.hrow,#pdfList>.hrow){background:var(--tint)}
-:root[data-theme=glass] #att #rmAtt{background:var(--accent);color:var(--on-accent);border-color:transparent;text-shadow:none} /* as in Clear: its glyph was the see-through --bg */
+:root[data-theme=clear] header{background:var(--pop);text-shadow:none} /* as in Clear: its glyph was the see-through --bg */
 
 /* ---- shared type and focus. Only what declares a transition gets one: with reduced motion every element would otherwise
    run a one-frame transition of every property it changes (density, theme), which keeps a frame of stale layout */
@@ -1455,9 +1391,7 @@ kbd{border-radius:8px;border-color:var(--line);background:var(--tint)}
 #sheet .themes{gap:12px;grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
 #sheet .sw{border:0;border-radius:var(--r-lg);background:var(--panel);box-shadow:0 0 0 1px var(--line);padding:7px;overflow:hidden;text-align:left}
 #sheet .sw .pv{border-radius:var(--r-md);height:64px;background-image:none}
-#sheet .sw[data-t=auto] .pv{background:linear-gradient(135deg,#1f1915 50%,#fbf5ec 50%)}
-#sheet .sw:is([data-t=glass],[data-t=clear]) .pv{background:repeating-conic-gradient(#d9c8b8 0 25%,#f3e9de 0 50%) 0 0/12px 12px}
-#sheet .sw[data-t=glass] .pv::before{background:rgb(60 40 30 / .45)}
+#sheet .sw:is([data-t=clear]) .pv{background:repeating-conic-gradient(#d9c8b8 0 25%,#f3e9de 0 50%) 0 0/12px 12px}
 #sheet .sw.on{box-shadow:0 0 0 2px var(--accent)}
 #sheet .sw .nm{font-weight:650;font-size:13px}#sheet .sw .ds{font-size:12px;color:var(--muted)}
 .more-themes{margin-top:14px}.more-themes summary{cursor:pointer;font-size:13px;color:var(--text);font-weight:600;padding:10px 4px}.more-themes[open] summary{margin-bottom:8px}
@@ -1610,8 +1544,89 @@ kbd{border-radius:8px;border-color:var(--line);background:var(--tint)}
 @media (max-height:640px){#limitCard :is(.more,.ai){display:none}}
 .empty.snug{padding-block:4px}.empty.snug p,.empty.spent .starters,#log:has(>.empty.snug)~#composer #limitCard :is(.more,.ai){display:none}
 </style>
+<style id="phone">
+@font-face{font-family:Inter;src:url('/assets/inter-latin.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
+/* A phone's quiet surfaces and gestures, without a simulated device frame. */
+:root{--font:Inter,ui-sans-serif,system-ui,sans-serif;--display:var(--font);--base-size:14px;--text-scale:1;--wall-dim:.3;--wall-blur:0px;--surface-alpha:.94;--r-sm:12px;--r-md:16px;--r-lg:20px;--r-xl:24px;--hd:56px;
+  color-scheme:dark;--bg:#0b1821;--panel:#122631;--tint:#19313e;--user:#203c4c;--code:#08141c;--chip-on:#244454;--line:#345160;--edge:#7898aa;--text:#eff7fc;--muted:#bed2df;--accent:#b1ddf5;--on-accent:#102c3c;--err:#ffb9b1;--warn:#f4d199;--err-tint:#3d252d;--warn-tint:#383020;--focus:#7898aa;--pop:var(--panel)}
+:root[data-theme=winter]{--bg:#0b1821;--panel:#122631;--tint:#19313e;--user:#203c4c;--code:#08141c;--chip-on:#244454;--line:#345160;--edge:#7898aa;--text:#eff7fc;--muted:#bed2df;--accent:#b1ddf5;--on-accent:#102c3c;--err:#ffb9b1;--warn:#f4d199;--err-tint:#3d252d;--warn-tint:#383020;--focus:#7898aa;--pop:var(--panel)}
+:root[data-theme=galaxy]{--bg:#100e1c;--panel:#1d1930;--tint:#29213e;--user:#38294f;--code:#0d0b17;--chip-on:#40305b;--line:#4b3b60;--edge:#a08db9;--text:#f6f0ff;--muted:#d0bfdf;--accent:#dfbbfb;--on-accent:#2a153b;--err:#ffb9c4;--warn:#f6d39d;--err-tint:#402330;--warn-tint:#39301f;--focus:#a08db9;--pop:var(--panel)}
+:root[data-theme=clear]{--accent:#b1ddf5;--on-accent:#102c3c;--pop:rgb(15 25 34 / .96);--tint:var(--pop);--user:rgb(29 49 63 / .96);--chip-on:rgb(29 49 63 / .96);--text:#eff7fc;--muted:#bed2df}
+:root[data-theme=clear][data-page=light]{--accent:#1d536c;--on-accent:#fff;--pop:rgb(245 250 254 / .97);--tint:var(--pop);--user:rgb(221 236 246 / .97);--chip-on:rgb(221 236 246 / .97);--text:#152e3d;--muted:#3b5768;--edge:#617d8e;--err:#9e2f28;--warn:#7a4800;--err-tint:#ffe4df;--warn-tint:#fbeed7}
+body{isolation:isolate;font-size:calc(var(--base-size) * var(--text-scale));font-family:var(--font)}
+:root:not([data-theme=clear]) body{background:transparent}
+#wallpaper{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:var(--bg)}
+#wallpaper::before{content:none}
+#asciiWall{position:absolute;inset:0;width:100%;height:100%;filter:blur(var(--wall-blur));pointer-events:none}
+#wallpaper::after{content:"";position:absolute;inset:0;background:rgb(0 0 0 / var(--wall-dim))}
+:root[data-theme=clear] #wallpaper{display:none}
+:root.nohost[data-theme=clear]{background:#101b25}
+header{background:color-mix(in srgb,var(--panel) 94%,transparent);border:0;box-shadow:0 1px 0 color-mix(in srgb,var(--text) 10%,transparent);gap:4px}
+.title{font-size:calc(16px * var(--text-scale));letter-spacing:-.5px}
+.dot{border-radius:8px;width:18px;height:22px;clip-path:polygon(0 0,100% 0,100% 78%,65% 78%,65% 100%,0 100%);box-shadow:none}
+.ib{border-radius:13px}.ib:hover{background:var(--chip-on)}
+#log{gap:16px;padding-block:20px}
+.empty{padding:24px;border-radius:26px;background:color-mix(in srgb,var(--panel) calc(var(--surface-alpha) * 100%),transparent);box-shadow:0 8px 32px rgb(0 0 0 / .1)}
+.empty b{font-size:calc(clamp(22px,3.4vw,29px) * var(--text-scale));font-weight:650;letter-spacing:-.8px}
+.empty p,.starters .starter-name{font-size:calc(13.5px * var(--text-scale))}
+.hello .hi{font-size:calc(14px * var(--text-scale))}.buddy{background:var(--tint);border-radius:22px}
+.starters{gap:8px}.starters button{border-radius:17px;background:var(--tint);padding:12px}
+.starters .ico{border-radius:11px}.starters .starter-desc{font-size:calc(12px * var(--text-scale))}
+.msg{font-size:calc((var(--base-size) + var(--grow)) * var(--text-scale));animation:phoneMessage .18s ease-out}
+.msg.bot{background:color-mix(in srgb,var(--panel) calc(var(--surface-alpha) * 100%),transparent);padding:14px 17px;border-radius:22px 22px 22px 7px}
+.msg.user{background:color-mix(in srgb,var(--user) calc(var(--surface-alpha) * 100%),transparent);border-radius:22px 22px 7px 22px}
+.msg code,.msg table{font-size:calc((12.5px + var(--grow)*.8) * var(--text-scale))}
+.note{align-self:center;border-radius:12px;padding:4px 10px;background:var(--panel)}
+#composer{padding-bottom:max(17px,env(safe-area-inset-bottom));position:relative}
+#composer::after{content:"";position:absolute;bottom:6px;left:calc(50% - 18px);width:36px;height:3px;border-radius:9px;background:var(--muted);opacity:.5;pointer-events:none}
+.box{background:color-mix(in srgb,var(--panel) 97%,transparent);border:1px solid var(--edge);border-radius:24px;box-shadow:0 6px 24px rgb(0 0 0 / .15)}
+#q{font-size:calc(var(--base-size) * var(--text-scale));padding-top:14px}.go{border-radius:14px;transition:transform .14s ease,background-color .14s}
+.go:active{transform:scale(.94)}.tb.model,.pill{font-size:calc(12px * var(--text-scale))}
+#sheet,#hist,#pdfs,#wrap,#ink{background:var(--bg)}
+#sheet{--fs:calc(13.5px * var(--text-scale));--fh:calc(12px * var(--text-scale))}
+#sheet h3{font-size:calc(13px * var(--text-scale))}.sh,.hhead,.phead{background:var(--bg)}
+#sheet .themes{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#sheet .sw{padding:5px;border-radius:18px}#sheet .sw .pv{height:88px;border-radius:14px;background-size:cover;background-position:center}
+#sheet .sw[data-t=winter] .pv{background:#0b1821}
+#sheet .sw[data-t=galaxy] .pv{background:#100e1c}
+#sheet .sw[data-t=clear] .pv{background:repeating-conic-gradient(#213543 0 25%,#172631 0 50%) 0 0/12px 12px}
+#sheet .sw .nm{font-size:calc(12px * var(--text-scale))}#sheet .sw .ds{font-size:calc(11px * var(--text-scale));line-height:1.35}
+.ascii-preview{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.appearance-fields{padding:6px 16px}.appearance-fields .field{display:flex;flex-direction:column;gap:7px;padding:13px 0;min-width:0}.appearance-fields .field+.field{border-top:1px solid var(--line)}
+.appearance-fields label{font-weight:550}.appearance-fields small,.appearance-help{color:var(--muted);font-size:calc(12px * var(--text-scale))}
+.appearance-fields input[type=range]{width:100%;accent-color:var(--accent);min-height:28px;margin:0}
+.appearance-fields input[type=color]{width:44px;height:34px;border:1px solid var(--edge);border-radius:10px;padding:3px;background:var(--panel);cursor:pointer}
+.appearance-inline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.appearance-inline output{margin-left:auto;font-size:12px;color:var(--muted)}
+#wallpaperStatus{margin:0;min-height:1.6em}#sheet .appearance-reset{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0}
+#companionSeg{gap:8px}.companion-choice{border-radius:17px;padding:10px 2px;font-size:12px}
+#petSay{border-radius:18px 18px 7px 18px;background:var(--panel);border-color:var(--edge);box-shadow:0 5px 20px rgb(0 0 0 / .2)}
+#petLock{background:var(--panel);border-radius:50%;padding:4px;right:2px;top:19px}
+#botCursor{position:fixed;left:0;top:0;width:32px;height:38px;z-index:50;pointer-events:none;opacity:0;transform:translate(-60px,-60px);transition:transform .18s cubic-bezier(.2,.8,.2,1),opacity .12s;filter:drop-shadow(0 2px 2px rgb(0 0 0 / .4));color:var(--accent)}
+#botCursor.active{opacity:1}#botCursor svg{display:block;width:32px;height:38px;overflow:visible}#botCursor .cursor-hand{transform-origin:9px 6px}
+#botCursor[data-action=click] .cursor-hand{animation:cursorClick .26s ease-out}#botCursor[data-action=type] .cursor-hand{animation:cursorType .4s ease-in-out infinite alternate}
+#botCursor .cursor-ring{fill:none;stroke:var(--accent);stroke-width:2;opacity:0;transform-origin:9px 6px}#botCursor[data-action=click] .cursor-ring{animation:cursorRing .35s ease-out}
+#botCursor span{position:absolute;top:31px;left:9px;padding:2px 7px;border-radius:7px;background:var(--panel);color:var(--text);border:1px solid var(--edge);font:600 10px/1.5 var(--font);white-space:nowrap}
+:root:not([data-theme=clear]) :is(header,.empty,.box){-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+a,.link,.cite,.src a{color:var(--text-accent,var(--accent))}
+:focus-visible{outline-color:var(--text-accent,var(--accent))}
+:root.dense{--base-size:13px}
+:root.dense #sheet{--fs:calc(12.5px * var(--text-scale));--fh:calc(11px * var(--text-scale))}
+#sheet .appearance-reset{flex-wrap:wrap}#appearanceReset{white-space:nowrap;flex-shrink:0;min-height:34px}
+:root.calm body.tt,:root.calm body.tt *{transition-duration:.01ms!important}
+@media(prefers-reduced-motion:reduce){:root:not(.motion-full) body.tt,:root:not(.motion-full) body.tt *{transition-duration:.01ms!important}}
+body.min #botCursor,body.min #wallpaper{display:none!important}
+@keyframes phoneMessage{from{opacity:0;transform:translateY(5px)}}@keyframes cursorClick{50%{transform:scale(.85) rotate(-8deg)}}@keyframes cursorType{to{transform:translateY(3px) rotate(5deg)}}@keyframes cursorRing{from{opacity:.9;transform:scale(.5)}to{opacity:0;transform:scale(2.3)}}
+@media(max-width:559.98px){.empty{padding:18px}.starters button{border-radius:14px;padding:6px 11px 6px 6px}.starters .ico{border-radius:9px}#sheet .sw .pv{height:72px}}
+@media(max-width:340px){header{padding-inline:10px 4px}.empty{padding:15px}.title{font-size:14px}#sheet .sw .ds{display:none}.companion-choice{font-size:11px}}
+:root.calm #botCursor{transition:none;transition-property:none!important}:root.calm #botCursor *{animation:none!important}
+@media(prefers-reduced-motion:reduce){:root:not(.motion-full) #botCursor{transition:none;transition-property:none!important}:root:not(.motion-full) #botCursor *{animation:none!important}}
+
+</style>
 </head>
 <body class="booting" tabindex="-1">
+<div id="wallpaper" aria-hidden="true"><canvas id="asciiWall"></canvas></div>
+<div id="botCursor" aria-hidden="true"><svg viewBox="0 0 36 40"><circle class="cursor-ring" cx="11" cy="7" r="9"/><path class="cursor-hand" d="M10 21V6a3 3 0 0 1 6 0v11-3a3 3 0 0 1 6 0v3-1a3 3 0 0 1 6 0v8c0 7-4 11-10 11-5 0-8-3-10-7l-4-6c-2-4 2-6 4-3l2 2Z" fill="currentColor" stroke="#142535" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Pagebot</span></div>
+
 <div id="boot" aria-hidden="true">
   <div class="bg"></div>
   <div class="c">
@@ -1755,12 +1770,32 @@ kbd{border-radius:8px;border-color:var(--line);background:var(--tint)}
         </div>
 
         <div class="cat" id="cat-appearance" role="tabpanel" aria-labelledby="tab-appearance" tabindex="-1" hidden>
-          <div class="chead"><h2>Look &amp; feel</h2><p>Who keeps you company, how pagebot looks, and how the panel sits on your screen.</p></div>
+          <div class="chead"><h2>Look &amp; feel</h2><p>A little space of your own. Set the mood, make it readable, and choose your company.</p></div>
           <section class="sec card row s" id="companionRow"><div class="rt"><b class="rl" id="companionLbl">Your companion</b><span class="rh">Choose who keeps you company between questions. Saved on this browser.</span></div><div class="rc"><div id="companionSeg" role="radiogroup" aria-labelledby="companionLbl"></div></div></section>
           <section class="sec" id="themeGallery" role="radiogroup" aria-label="Theme"><h3>Theme</h3>
             <div class="themes" id="themes"></div>
             <p class="fine" id="extensionThemeNote" hidden>See-through themes apply to the floating bookmark. This side panel uses a solid background to keep your chat readable.</p>
-            <p class="fine" id="glassNote" hidden>To make <span id="glassName">Glass</span> see-through on every site, including dark-mode ones, drag the button from the pagebot homepage to your bookmarks bar again.</p></section>
+            <p class="fine" id="glassNote" hidden>To make <span id="glassName">Clear</span> see-through on every site, including dark-mode ones, drag the button from the pagebot homepage to your bookmarks bar again.</p></section>
+          <section class="sec" id="wallpaperSec"><h3>ASCII wallpaper &amp; surfaces</h3>
+            <div class="card appearance-fields">
+              <div class="field"><label for="wallpaperPreset">Wallpaper</label><select id="wallpaperPreset"><option value="theme">Use theme ASCII art</option><option value="winter">Snow forest</option><option value="snowcat">Snow cat</option><option value="galaxy">Deep space</option><option value="nebula">Violet nebula</option><option value="none">Plain background</option><option value="custom" hidden>Your uploaded ASCII art</option></select><small>Clear keeps the page behind the panel visible.</small>
+                <div class="appearance-inline"><button class="ghost" id="wallpaperUpload" type="button">Turn a picture into ASCII</button><button class="ghost" id="wallpaperRemove" type="button" hidden>Remove upload</button></div><input id="wallpaperFile" type="file" accept="image/jpeg,image/png,image/webp" hidden><p class="fine" id="wallpaperStatus" role="status" aria-live="polite">Your picture becomes ASCII art, saved on this browser.</p></div>
+              <div class="field"><div class="appearance-inline"><label id="wallpaperReactLbl">React to the cursor</label><button class="tg" id="wallpaperReact" type="button" role="switch" aria-checked="true" aria-labelledby="wallpaperReactLbl"></button></div><small>A soft glow and ripple follow your cursor and Pagebot’s actions. Reduced motion keeps it still.</small></div>
+              <div class="field"><div class="appearance-inline"><label for="wallpaperDim">Wallpaper dimming</label><output id="wallpaperDimValue" for="wallpaperDim"></output></div><input id="wallpaperDim" type="range" min="0" max="80" step="1"></div>
+              <div class="field"><div class="appearance-inline"><label for="wallpaperBlur">ASCII softness</label><output id="wallpaperBlurValue" for="wallpaperBlur"></output></div><input id="wallpaperBlur" type="range" min="0" max="20" step="1"></div>
+              <div class="field"><div class="appearance-inline"><label for="surfaceTransparency">Surface transparency</label><output id="surfaceTransparencyValue" for="surfaceTransparency"></output></div><input id="surfaceTransparency" type="range" min="0" max="12" step="1"><small>A gentle range keeps messages readable over bright pictures.</small></div>
+            </div>
+          </section>
+          <section class="sec"><h3>Type &amp; color</h3><div class="card appearance-fields">
+            <div class="field"><label for="fontChoice">Font</label><select id="fontChoice"><option value="inter">Inter · clean</option><option value="rounded">Rounded · soft</option><option value="humanist">Humanist · open</option><option value="serif">Serif · bookish</option></select></div>
+            <div class="field"><label for="textSize">Text size</label><select id="textSize"><option value="13">Small</option><option value="14">Default</option><option value="16">Large</option><option value="18">Extra large</option></select></div>
+            <div class="field"><label for="accentColor">Accent color</label><div class="appearance-inline"><input id="accentColor" type="color"><button class="ghost" id="accentReset" type="button">Use theme color</button></div><small>Button text adjusts automatically for contrast.</small></div>
+          </div></section>
+          <section class="sec"><h3>Pagebot’s cursor</h3><div class="card">
+            <div class="row"><div class="rt"><b class="rl" id="cursorLbl">Show action cursor</b><span class="rh">Follow Pagebot’s live steps, clicks and typing. Your own pointer stays free.</span></div><div class="rc"><button class="tg" id="cursorTog" type="button" role="switch" aria-checked="true" aria-labelledby="cursorLbl"></button></div></div>
+            <div class="row s"><div class="rt"><label class="rl" for="cursorStyle">Cursor style</label></div><div class="rc"><select id="cursorStyle"><option value="glove">Cartoon glove</option><option value="pointer">Soft pointer</option></select></div></div>
+            <div class="row s"><div class="rt"><label class="rl" for="cursorSpeed">Cursor movement</label><span class="rh">Reduced motion is always respected.</span></div><div class="rc"><select id="cursorSpeed"><option value="quick">Quick</option><option value="gentle">Gentle</option></select></div></div>
+          </div></section>
           <section class="sec"><h3>Motion</h3>
             <div class="card"><div class="row s"><div class="rt"><b class="rl" id="motLbl">Movement</b><span class="rh">Less turns off fades, slides and companion movement to save power. “Match my device” follows your device’s setting.</span></div><div class="rc"><div class="seg" id="motionSeg" role="radiogroup" aria-labelledby="motLbl"></div></div></div></div></section>
           <section class="sec"><h3>Reading</h3>
@@ -1773,6 +1808,7 @@ kbd{border-radius:8px;border-color:var(--line);background:var(--tint)}
               <div class="row"><div class="rt"><b class="rl">Size and position</b><span class="rh" id="panelMsg" role="status" aria-live="polite">Drag the header to move the panel and its left or top edge to resize it. This puts it back where it started.</span></div><div class="rc"><button class="ghost" id="panelReset" type="button">Reset</button></div></div>
             </div>
           </section>
+          <div class="appearance-reset"><span class="fine">Start fresh with the default look. Chats and account settings stay as they are.</span><button class="ghost" id="appearanceReset" type="button">Reset appearance</button></div>
         </div>
 
         <div class="cat" id="cat-memory" role="tabpanel" aria-labelledby="tab-memory" tabindex="-1" hidden>
@@ -2038,8 +2074,6 @@ const ver = Number(qs.get('v')) || 0;
 const hostV = embedded && !extensionHost ? ver || 1 : 0;
 const hostV2 = hostV >= 2; // bookmarklet that can move, minimize and go full screen
 const hostV3 = extensionHost || hostV >= 3; // ...and tells us when the panel opens and hides
-const hostV4 = hostV >= 4; // ...and can blur the page behind the panel for the glass theme
-const hostV5 = hostV >= 5; // ...and marks the panel light, so Chrome doesn't put a solid backing behind glass on dark-mode sites
 const hostV6 = hostV >= 6; // ...and can drop the panel's shadow for the clear theme
 const hostV7 = hostV >= 7; // ...and can resize the panel and dock it to the side
 // v7 pages (also behind the pop-up window) send highlights as you make them and can find a quoted passage
@@ -2090,7 +2124,7 @@ applyDensity(); addEventListener('storage', e => { if (e.key === 'pb_density') a
 let token = store.get('pb_token');
 const device = early.device; // this browser's random id, made by the head script
 let cfg = null; // /api/boot
-let prefs = { theme: store.get('pb_theme') || 'ember', model: 'haiku', web: false };
+let prefs = { theme: store.get('pb_theme') || 'winter', model: 'haiku', web: false };
 let limits = { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 };
 let models = [{ key: 'haiku', label: 'Haiku 5.5' }, { key: 'sonnet', label: 'Sonnet 5.5' }];
 let view = 'boot', convId = null, pageOn = true, img = null, imgKind = 'shot', busy = false, stream = null, video = null;
@@ -2144,8 +2178,8 @@ const fromHost = e => {
   const d = e.data || {};
   if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); }
   else if (d.type === 'restore') { setMin(false); claim(); }
-  else if (d.type === 'open') { petHostVisible(true); claim(); if (opening) opening = false; else refreshOnOpen(); if (histOpen) loadHist(); } // history left open while the panel was hidden gets fresh
-  else if (d.type === 'hidden') { opening = false; petHostVisible(false); release(); }
+  else if (d.type === 'open') { asciiWallpaper?.refresh(); petHostVisible(true); claim(); if (opening) opening = false; else refreshOnOpen(); if (histOpen) loadHist(); } // history left open while the panel was hidden gets fresh
+  else if (d.type === 'hidden') { appCursor.hide(); asciiWallpaper?.pause(); opening = false; petHostVisible(false); release(); }
   else if (d.type === 'sel') setSel(String(d.text || ''));
 };
 addEventListener('message', fromHost);
@@ -2160,23 +2194,12 @@ if (popup && pageV7) ask('page', { max: 1 }).then(r => { if (r) setSel(r.selecti
 
 // ---- themes ----
 const THEMES = [
-  ['auto', 'Auto'],
-  ['ember', 'Cocoa', '#1f1915', '#f4a882', '#3d2e25', '#f6ece2'],
-  ['paper', 'Cream', '#fbf5ec', '#933d1a', '#f8e1cf', '#3a2a20'],
-  ['midnight', 'Tide', '#13222a', '#8fd6df', '#25404d', '#e7f1f3'],
-  ['forest', 'Forest', '#161f19', '#a6d99d', '#2c3f31', '#e8f0e6'],
-  ['dusk', 'Plum', '#221a24', '#eab4dc', '#432f47', '#f3e9f3'],
-  ['sakura', 'Blossom', '#fdf4f5', '#982d54', '#fbdde4', '#3e2229'],
-  ['terminal', 'Terminal', '#0c110c', '#6ae884', '#1a2b1b', '#bff5bc'],
-  ['pond', 'Pond', '#13211f', '#8ddcc2', '#24423c', '#e5f2ee'],
-  ['orbit', 'Blueprint', '#142238', '#93c8ff', '#28426a', '#eaf2ff'],
-  ['void', 'Olive', '#21221a', '#d8dc96', '#3c3f2d', '#f0f0e2'],
-  ['arcade', 'Arcade', '#1a1730', '#ff9ad2', '#352f5c', '#f1efff'],
-  ['glass', 'Glass', 'transparent', '#ffffff', 'rgba(255,255,255,.55)', '#ffffff'],
-  ['clear', 'Clear', 'transparent', '#9cc2ff', 'transparent', '#ffffff'],
+  ['clear', 'Clear', 'transparent', '#b1ddf5', 'transparent', '#eff7fc'],
+  ['winter', 'Winter', '#0b1821', '#b1ddf5', '#203c4c', '#eff7fc'],
+  ['galaxy', 'Galaxy', '#100e1c', '#dfbbfb', '#38294f', '#f6f0ff'],
 ];
 const light = matchMedia('(prefers-color-scheme: light)');
-const resolveTheme = t => extensionHost && (t === 'glass' || t === 'clear') ? 'ember' : t === 'auto' ? (light.matches ? 'paper' : 'ember') : t;
+const resolveTheme = t => extensionHost && t === 'clear' ? 'winter' : THEMES.some(x => x[0] === t) ? t : 'winter';
 // the gallery is a radio group: the chosen swatch is the one tab stop, and arrow keys move between the others
 function syncThemes(t) {
   const selected = [...document.querySelectorAll('.sw')].find(b => b.dataset.t === t);
@@ -2184,58 +2207,264 @@ function syncThemes(t) {
   document.querySelectorAll('.sw').forEach(b => { const on = b.dataset.t === t; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
 }
 function applyTheme(t, fade) {
+  t = THEMES.some(x => x[0] === t) ? t : 'winter';
+  prefs.theme = t;
   const r = resolveTheme(t);
   store.set('pb_theme', t);
   syncThemes(t);
-  if (document.documentElement.dataset.theme === r) return;
+  if (document.documentElement.dataset.theme === r) { applyAppearance(); return; }
   if (fade) { body.classList.add('tt'); clearTimeout(applyTheme.t); applyTheme.t = setTimeout(() => body.classList.remove('tt'), 240); }
   document.documentElement.dataset.theme = r;
-  syncGlass();
+  applyAppearance(); syncClear();
   loaders.forEach(l => l.retheme()); // the pixel loader follows the theme's colours
 }
 // glass needs the bookmarklet to blur the page behind the panel, and clear needs it to drop the panel's shadow;
 // either way it also says if that page is light or dark. In the bookmark's frame the head script has usually asked
 // already, with its 'ready', for the theme painted on the first frame (early.look); its answer is used until we ask again.
-let glassOn = early.look === 'glass', clearOn = early.look === 'clear';
-function syncGlass(recheck) {
-  const root = document.documentElement, t = root.dataset.theme;
-  const g = t === 'glass' && hostV4, c = t === 'clear' && hostV6;
-  if (g === glassOn && c === clearOn && !recheck) return;
-  early.look = ''; // (an answer to the head script that comes after this is out of date)
-  if (glassOn && !g) tell('glass', { on: false });
-  if (clearOn && !c) tell('clear', { on: false });
-  glassOn = g; clearOn = c;
-  if (!g) delete root.dataset.blur;
-  if (!g && !c) { delete root.dataset.page; return; }
-  ask(g ? 'glass' : 'clear', { on: true }, 1500).then(r => {
-    if (!r || !(g ? glassOn : clearOn)) return;
-    if (g) root.dataset.blur = '1';
-    root.dataset.page = r.light ? 'light' : 'dark';
+let clearOn = early.look === 'clear';
+function syncClear(recheck) {
+  const root = document.documentElement, on = root.dataset.theme === 'clear' && hostV6;
+  if (on === clearOn && !recheck) return;
+  early.look = '';
+  if (clearOn && !on) tell('clear', { on: false });
+  clearOn = on;
+  if (!on) { delete root.dataset.page; return; }
+  ask('clear', { on: true }, 1500).then(r => {
+    if (!r || !clearOn) return;
+    root.dataset.page = r.light ? 'light' : 'dark'; applyAppearance();
   });
 }
-light.addEventListener('change', () => { if (prefs.theme === 'auto') applyTheme('auto', true); });
-const THEME_NOTE = { auto: 'Follows your device', ember: 'Warm dark', paper: 'Warm light', midnight: 'Deep sea', forest: 'Leafy green', dusk: 'Soft purple', sakura: 'Cherry pink', terminal: 'Green on black', pond: 'Lily-pad teal', orbit: 'Drafting blue', void: 'Olive and lime', arcade: 'Indigo and pink', glass: 'See-through, blurred', clear: 'No panel at all' };
-const moreThemes = document.createElement('details'); moreThemes.className = 'more-themes';
-moreThemes.innerHTML = '<summary>More themes, and two see-through ones</summary><div class=themes></div>';
-$('#themes').after(moreThemes);
-moreThemes.querySelector('summary').addEventListener('keydown', e => {
-  if (e.key !== 'ArrowDown') return;
-  e.preventDefault(); moreThemes.open = true; moreThemes.querySelector('.sw')?.focus();
-});
-moreThemes.addEventListener('toggle', () => {
-  if (moreThemes.open && !moreThemes.querySelector('.sw[tabindex="0"]')) moreThemes.querySelector('.sw').tabIndex = 0;
-});
+const THEME_NOTE = { clear: 'The page shines through', winter: 'Snow & blue mist', galaxy: 'Violet & starlight' };
 for (const [key, name, bg, acc, user, text] of THEMES) {
   const b = el('button', 'sw', '<span class="pv"><i></i><u></u><b></b></span><span class="nm"></span><span class="ds"></span>');
-  b.type = 'button'; b.dataset.t = key; b.title = key === 'auto' ? 'Follows your system light/dark setting' : name;
+  b.type = 'button'; b.dataset.t = key; b.title = name;
   b.setAttribute('role', 'radio');
   b.querySelector('.nm').textContent = name; b.querySelector('.ds').textContent = THEME_NOTE[key] || '';
   if (bg) b.style.cssText = `--sw-bg:${bg};--sw-acc:${acc};--sw-user:${user};--sw-text:${text}`;
   else b.style.cssText = '--sw-acc:#a6c4f4;--sw-user:#27364b;--sw-text:#a2afbf';
   b.onclick = () => { applyTheme(key, true); savePrefs({ theme: key }); };
-  (['auto', 'ember', 'paper', 'midnight', 'forest', 'dusk', 'sakura'].includes(key) ? $('#themes') : moreThemes.querySelector('.themes')).appendChild(b);
+  $('#themes').appendChild(b);
 }
-syncGlass(); // the theme painted on the first frame may already be glass or clear (asked for here unless the head script did)
+syncClear(); // the theme painted on the first frame may already be glass or clear (asked for here unless the head script did)
+
+// ---- browser-local appearance: bounded values, one versioned record, no account or chat data ----
+const APPEARANCE_KEY = 'pb_appearance_v1';
+const APPEARANCE_DEFAULTS = { wallpaper: 'theme', art: null, dim: 30, blur: 0, transparency: 6, font: 'inter', size: 14, accent: '', cursor: true, cursorStyle: 'glove', cursorSpeed: 'quick', reactive: true };
+const FONT_STACKS = { inter: 'Inter,ui-sans-serif,system-ui,sans-serif', rounded: 'ui-rounded,"SF Pro Rounded",Inter,system-ui,sans-serif', humanist: 'Verdana,"Trebuchet MS",Inter,sans-serif', serif: 'Georgia,"Times New Roman",serif' };
+function validAscii(art) {
+  return !!art && Number.isInteger(art.cols) && art.cols >= 16 && art.cols <= 192 && Array.isArray(art.lines) && art.lines.length > 0 && art.lines.length <= 192 && art.lines.every(line => typeof line === 'string' && line.length === art.cols && /^[ .:\-=+*#%@]+$/.test(line));
+}
+function imageToAscii(picture) {
+  const cols = 96, rows = Math.max(1, Math.min(192, Math.round(cols * picture.naturalHeight / picture.naturalWidth * .5))), canvas = document.createElement('canvas');
+  canvas.width = cols; canvas.height = rows;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true }); ctx.drawImage(picture, 0, 0, cols, rows);
+  const pixels = ctx.getImageData(0, 0, cols, rows).data, chars = ' .:-=+*#%@', lines = [];
+  for (let y = 0; y < rows; y++) { let line = ''; for (let x = 0; x < cols; x++) { const i = (y * cols + x) * 4, l = (.2126 * pixels[i] + .7152 * pixels[i + 1] + .0722 * pixels[i + 2]) / 255; line += chars[Math.min(9, Math.round(l ** .7 * 9))]; } lines.push(line); }
+  return { cols, lines };
+}
+function cleanAppearance(raw) {
+  const a = { ...APPEARANCE_DEFAULTS }, p = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  for (const [key, options] of Object.entries({ wallpaper: ['theme', 'winter', 'snowcat', 'galaxy', 'nebula', 'none', 'custom'], font: Object.keys(FONT_STACKS), cursorStyle: ['glove', 'pointer'], cursorSpeed: ['quick', 'gentle'] })) if (options.includes(p[key])) a[key] = p[key];
+  for (const [key, min, max] of [['dim', 0, 80], ['blur', 0, 20], ['transparency', 0, 12]]) if (typeof p[key] === 'number' && Number.isFinite(p[key])) a[key] = Math.round(Math.max(min, Math.min(max, p[key])));
+  if ([13, 14, 16, 18].includes(p.size)) a.size = p.size;
+  if (typeof p.cursor === 'boolean') a.cursor = p.cursor;
+  if (typeof p.accent === 'string' && /^#[\da-f]{6}$/i.test(p.accent)) a.accent = p.accent;
+  if (validAscii(p.art)) a.art = p.art;
+  if (typeof p.reactive === 'boolean') a.reactive = p.reactive;
+  if (a.wallpaper === 'custom' && !a.art) a.wallpaper = 'theme';
+  return a;
+}
+function readAppearance() { try { return cleanAppearance(JSON.parse(store.get(APPEARANCE_KEY))); } catch { return cleanAppearance(); } }
+let appearance = readAppearance();
+let wallpaperRevision = 0;
+let asciiWallpaper = null;
+// The accent can be any colour. Choose the foreground with the larger measured WCAG contrast.
+function accentInk(hex) {
+  const rgb = hex.slice(1).match(/../g).map(x => parseInt(x, 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+  const l = rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+  return (l + .05) / .05 >= 1.05 / (l + .05) ? '#000000' : '#ffffff';
+}
+function applyAppearance() {
+  const root = document.documentElement, s = root.style, a = appearance;
+  s.setProperty('--font', FONT_STACKS[a.font]); s.setProperty('--display', 'var(--font)');
+  s.setProperty('--text-scale', String(a.size / 14)); s.setProperty('--wall-dim', String(a.dim / 100)); s.setProperty('--wall-blur', a.blur + 'px'); s.setProperty('--surface-alpha', String(1 - a.transparency / 100));
+  asciiWallpaper?.refresh();
+  s.removeProperty('--accent'); s.removeProperty('--on-accent');
+  if (a.accent) {
+    s.setProperty('--accent', a.accent); s.setProperty('--on-accent', accentInk(a.accent));
+    // Custom accents may be too faint for links. Keep a separate readable text accent.
+    const rgb = a.accent.slice(1).match(/../g).map(x => parseInt(x, 16));
+    const lightPage = root.dataset.theme === 'clear' && root.dataset.page === 'light';
+    const base = lightPage ? [0, 0, 0] : [255, 255, 255];
+    const safe = rgb.map((x, i) => Math.round(x * .35 + base[i] * .65));
+    s.setProperty('--text-accent', '#' + safe.map(x => x.toString(16).padStart(2, '0')).join(''));
+  } else s.removeProperty('--text-accent');
+  if (extensionHost) tell('appearance', { theme: root.dataset.theme, accent: a.accent, ink: a.accent ? accentInk(a.accent) : '', font: a.font });
+  renderAppearance();
+}
+function saveAppearance(patch) {
+  const next = cleanAppearance({ ...appearance, ...patch });
+  try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(next)); }
+  catch { renderAppearance(); $('#wallpaperStatus').textContent = 'Couldn’t save this change. Browser storage may be full or unavailable.'; return false; }
+  appearance = next; applyAppearance();
+  if (!appearance.cursor) appCursor.hide();
+  return true;
+}
+function renderAppearance() {
+  for (const [id, key] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim'], ['wallpaperBlur', 'blur'], ['surfaceTransparency', 'transparency'], ['fontChoice', 'font'], ['textSize', 'size'], ['cursorStyle', 'cursorStyle'], ['cursorSpeed', 'cursorSpeed']]) $('#' + id).value = appearance[key];
+  $('#wallpaperDimValue').value = appearance.dim + '%'; $('#wallpaperBlurValue').value = appearance.blur + ' px'; $('#surfaceTransparencyValue').value = appearance.transparency + '%';
+  $('#wallpaperRemove').hidden = !appearance.art;
+  $('#wallpaperPreset option[value=custom]').hidden = !appearance.art;
+  $('#wallpaperReact').setAttribute('aria-checked', String(appearance.reactive));
+  $('#cursorTog').setAttribute('aria-checked', String(appearance.cursor));
+  $('#cursorStyle').disabled = $('#cursorSpeed').disabled = !appearance.cursor;
+  $('#accentColor').value = appearance.accent || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  for (const id of ['wallpaperPreset', 'wallpaperDim', 'wallpaperBlur', 'surfaceTransparency', 'wallpaperUpload', 'wallpaperReact']) $('#' + id).disabled = prefs.theme === 'clear';
+}
+for (const [id, key, numeric] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim', true], ['wallpaperBlur', 'blur', true], ['surfaceTransparency', 'transparency', true], ['fontChoice', 'font'], ['textSize', 'size', true], ['cursorStyle', 'cursorStyle'], ['cursorSpeed', 'cursorSpeed'], ['accentColor', 'accent']]) {
+  $('#' + id).addEventListener(numeric || id === 'accentColor' ? 'input' : 'change', e => { if (key === 'wallpaper') wallpaperRevision++; saveAppearance({ [key]: numeric ? +e.target.value : e.target.value }); });
+}
+$('#wallpaperReact').onclick = () => { if (saveAppearance({ reactive: !appearance.reactive })) asciiWallpaper.clear(); };
+$('#cursorTog').onclick = () => saveAppearance({ cursor: !appearance.cursor });
+$('#accentReset').onclick = () => saveAppearance({ accent: '' });
+$('#wallpaperUpload').onclick = () => $('#wallpaperFile').click();
+$('#wallpaperRemove').onclick = () => { wallpaperRevision++; if (saveAppearance({ art: null, wallpaper: 'theme' })) $('#wallpaperStatus').textContent = 'Upload removed. Using the theme wallpaper.'; };
+$('#wallpaperFile').onchange = async e => {
+  const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+  const revision = ++wallpaperRevision, status = $('#wallpaperStatus');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) { status.textContent = 'Choose a JPEG, PNG or WebP picture under 10 MB.'; return; }
+  status.textContent = 'Turning your picture into ASCII…';
+  let picture, url;
+  try {
+    url = URL.createObjectURL(file); picture = new Image(); picture.src = url; await picture.decode();
+    if (!picture.naturalWidth || picture.naturalWidth * picture.naturalHeight > 40000000) throw new Error('size');
+    const art = imageToAscii(picture);
+    if (revision !== wallpaperRevision) return;
+    if (saveAppearance({ wallpaper: 'custom', art })) status.textContent = 'Your ASCII wallpaper is saved on this browser.';
+  } catch { if (revision === wallpaperRevision) status.textContent = 'Couldn’t open that picture. Try a smaller JPEG, PNG or WebP.'; }
+  finally { if (url) URL.revokeObjectURL(url); }
+};
+$('#appearanceReset').onclick = () => {
+  wallpaperRevision++;
+  if (!saveAppearance(APPEARANCE_DEFAULTS)) return;
+  for (const key of ['pb_motion', 'pb_density', 'pb_mini', 'pb_companion', 'pb_roam']) store.set(key, null);
+  pet?.stop(); pet = null; applyDensity(true); applyMotion(); renderMini(); renderCompanions(); renderSheetPrefs();
+  applyTheme('winter', true); savePrefs({ theme: 'winter' });
+  $('#wallpaperStatus').textContent = 'Appearance reset, including wallpaper, type, pets and cursor.';
+};
+addEventListener('storage', e => { if (e.key === APPEARANCE_KEY || e.key === null) { wallpaperRevision++; appearance = readAppearance(); applyAppearance(); appCursor.hide(); } });
+
+// A passive cartoon hand: moves only for real app changes or live action steps. No idle tour or synthetic input.
+const appCursor = (() => {
+  const cursor = $('#botCursor'), glove = cursor.querySelector('.cursor-hand'); let timer = 0, frame = 0, queued = null;
+  const hide = () => { clearTimeout(timer); cancelAnimationFrame(frame); frame = 0; queued = null; cursor.classList.remove('active'); delete cursor.dataset.action; };
+  function follow(target, action = 'move') {
+    if (!appearance.cursor || minimized || document.hidden || !target?.isConnected || !shown(target)) return hide();
+    queued = { target, action }; clearTimeout(timer);
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0; const next = queued; queued = null;
+      if (!next || !shown(next.target)) return hide();
+      const r = next.target.getBoundingClientRect(), x = Math.max(4, Math.min(innerWidth - 65, r.left + Math.min(r.width * .55, 70))), y = Math.max(4, Math.min(innerHeight - 65, r.top + Math.min(r.height * .55, 24)));
+      cursor.style.transitionDuration = calm ? '0s' : appearance.cursorSpeed === 'gentle' ? '.3s,.12s' : '.18s,.12s';
+      cursor.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+      glove.setAttribute('d', appearance.cursorStyle === 'pointer' ? 'M6 3 7 29 14 23 20 34 25 31 19 21 28 20Z' : 'M10 21V6a3 3 0 0 1 6 0v11-3a3 3 0 0 1 6 0v3-1a3 3 0 0 1 6 0v8c0 7-4 11-10 11-5 0-8-3-10-7l-4-6c-2-4 2-6 4-3l2 2Z');
+      cursor.dataset.action = next.action; cursor.querySelector('span').textContent = next.action === 'type' ? 'Typing' : next.action === 'click' ? 'Click' : 'Pagebot';
+      asciiWallpaper?.react(x, y, next.action === 'type' ? 1200 : 850);
+      cursor.classList.add('active'); timer = setTimeout(hide, next.action === 'type' ? 1200 : 850);
+    });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
+  return { follow, hide };
+})();
+applyAppearance();
+// ---- ASCII wallpapers: precomputed reference art, cached canvas, event-driven cursor response ----
+function createAsciiWallpaper() {
+  const canvas = $('#asciiWall'), ctx = canvas.getContext('2d'), cache = document.createElement('canvas'), ink = cache.getContext('2d');
+  const chars = ' .:-=+*#%@', previews = [];
+  let assets = {}, frame = 0, point = null, timer = 0, grid = [], last = '', currentArt = null;
+  function artFor() { return appearance.wallpaper === 'custom' ? appearance.art : assets[appearance.wallpaper === 'theme' ? document.documentElement.dataset.theme : appearance.wallpaper]; }
+  function sample(art, width, height, cw, ch) {
+    const cols = Math.ceil(width / cw), rows = Math.ceil(height / ch), scale = Math.max(width / (art.cols * cw), height / (art.lines.length * ch));
+    const ox = (width - art.cols * cw * scale) / 2, oy = (height - art.lines.length * ch * scale) / 2, out = [];
+    for (let y = 0; y < rows; y++) {
+      const row = [], sy = Math.max(0, Math.min(art.lines.length - 1, Math.floor((y * ch - oy) / (ch * scale))));
+      for (let x = 0; x < cols; x++) { const sx = Math.max(0, Math.min(art.cols - 1, Math.floor((x * cw - ox) / (cw * scale)))); row.push(art.lines[sy][sx]); }
+      out.push(row);
+    }
+    return out;
+  }
+  function draw(target, cells, width, height, cw, ch, color, dpr = 1) {
+    target.setTransform(dpr, 0, 0, dpr, 0, 0); target.clearRect(0, 0, width, height);
+    target.font = `${cw / .6}px ui-monospace,SFMono-Regular,Menlo,monospace`; target.textBaseline = 'top'; target.fillStyle = color;
+    // A handful of text runs per row instead of thousands of individually drawn characters.
+    for (let level = 0; level < 4; level++) {
+      target.globalAlpha = .25 + level * .12;
+      for (let y = 0; y < cells.length; y++) {
+        const text = cells[y].map(c => Math.min(3, Math.floor(chars.indexOf(c) / 2.5)) === level ? c : ' ').join('');
+        target.fillText(text, 0, y * ch, width + cw);
+      }
+    }
+    target.globalAlpha = 1;
+  }
+  function paint() {
+    frame = 0; paintPreviews();
+    const width = Math.round(canvas.clientWidth), height = Math.round(canvas.clientHeight), art = artFor();
+    if (minimized || document.hidden || width < 1 || height < 1) return;
+    const cs = getComputedStyle(document.documentElement), color = cs.getPropertyValue('--accent').trim(), dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(2000000 / (width * height)));
+    const signature = [width, height, dpr, color, document.documentElement.dataset.theme, appearance.wallpaper].join('|');
+    if (signature !== last || art !== currentArt) {
+      last = signature; currentArt = art; canvas.width = cache.width = Math.ceil(width * dpr); canvas.height = cache.height = Math.ceil(height * dpr);
+      grid = art ? sample(art, width, height, 6, 12) : [];
+      draw(ink, grid, width, height, 6, 12, color, dpr);
+      canvas.dataset.art = art ? appearance.wallpaper === 'theme' ? document.documentElement.dataset.theme : appearance.wallpaper : 'none';
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(cache, 0, 0);
+    if (point && art && appearance.reactive && !calm) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.font = '10px ui-monospace,SFMono-Regular,Menlo,monospace'; ctx.textBaseline = 'top'; ctx.fillStyle = color;
+      const radius = 68;
+      for (let y = Math.max(0, Math.floor((point.y - radius) / 12)); y < Math.min(grid.length, (point.y + radius) / 12); y++) {
+        for (let x = Math.max(0, Math.floor((point.x - radius) / 6)); x < Math.min(grid[y].length, (point.x + radius) / 6); x++) {
+          const dx = x * 6 - point.x, dy = y * 12 - point.y, distance = Math.hypot(dx, dy); if (distance > radius) continue;
+          const strength = 1 - distance / radius, glyph = grid[y][x] === ' ' && distance < 14 ? '.' : grid[y][x];
+          ctx.globalAlpha = strength * .85;
+          ctx.fillText(glyph, x * 6 + dx / (distance || 1) * strength * 3, y * 12 + dy / (distance || 1) * strength * 3);
+        }
+      }
+      ctx.globalAlpha = 1; canvas.dataset.reacting = 'true';
+    } else canvas.dataset.reacting = 'false';
+  }
+  function paintPreviews() {
+    for (const { canvas: pv, key } of previews) {
+      const w = Math.round(pv.clientWidth), h = Math.round(pv.clientHeight), data = assets[key]; if (!w || !h || !data) continue;
+      const signature = w + 'x' + h; if (pv.dataset.signature === signature) continue; pv.dataset.signature = signature;
+      pv.width = w; pv.height = h;
+      draw(pv.getContext('2d'), sample(data, w, h, 3.6, 7), w, h, 3.6, 7, key === 'winter' ? '#b1ddf5' : '#dfbbfb');
+    }
+  }
+  const refresh = () => { if (!frame && !document.hidden && !minimized) frame = requestAnimationFrame(paint); };
+  const pause = () => { clearTimeout(timer); point = null; cancelAnimationFrame(frame); frame = 0; canvas.dataset.reacting = 'false'; };
+  function react(x, y, ttl = 0) {
+    if (!appearance.reactive || calm || minimized || document.hidden || !artFor()) return;
+    point = { x, y }; clearTimeout(timer); refresh();
+    if (ttl) timer = setTimeout(() => { point = null; refresh(); }, ttl);
+  }
+  const clear = () => { clearTimeout(timer); point = null; refresh(); };
+  document.addEventListener('pointermove', e => react(e.clientX, e.clientY), { passive: true });
+  document.addEventListener('pointerleave', clear); window.addEventListener('blur', clear);
+  document.addEventListener('pbmotion', () => { point = null; refresh(); });
+  document.addEventListener('visibilitychange', () => document.hidden ? pause() : refresh());
+  const observer = new ResizeObserver(refresh); observer.observe($('#wallpaper'));
+  for (const key of ['winter', 'galaxy']) {
+    const pv = document.createElement('canvas'); pv.className = 'ascii-preview'; pv.setAttribute('aria-hidden', 'true');
+    $(`.sw[data-t=${key}] .pv`).prepend(pv); previews.push({ canvas: pv, key }); observer.observe(pv.parentElement);
+  }
+  fetch('/assets/wallpapers.json').then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(data => {
+    for (const key of ['winter', 'snowcat', 'galaxy', 'nebula']) if (validAscii(data[key])) assets[key] = data[key];
+    refresh();
+  }).catch(() => { $('#wallpaperStatus').textContent = 'Couldn’t load the ASCII wallpaper. Your theme and controls still work.'; });
+  refresh(); return { refresh, react, pause, clear };
+}
+asciiWallpaper = createAsciiWallpaper();
 
 // ---- rendering ----
 const log = $('#log');
@@ -2627,7 +2856,8 @@ function renderLock(msg) {
   const pass = lockFocus === 'pass' || (lockFocus !== 'name' && ($('#uName').value || store.get('pb_who') === 'owner'));
   lockTarget = hello ? $('#wNew') : usePin ? $('#login') : owner ? $('#pw') : !signup && pass ? $('#uPass') : $('#uName');
   lockFill = lockFocus = null;
-  setTimeout(focusView, 60);
+  const focusBefore = document.activeElement;
+  setTimeout(() => { if (document.activeElement === focusBefore || document.activeElement === body) focusView(); }, 60);
 }
 
 $('#wNew').onclick = () => { lockFocus = 'name'; showLogin('', 'signup'); };
@@ -2877,6 +3107,7 @@ $('#newBtn').onclick = startNewChat;
 // Screen sharing stays on when the panel closes, so the next screenshot doesn't ask again. It ends when you stop it
 // (+ menu or Chrome's own bar), log out, or leave the page.
 function closePanel() {
+  appCursor.hide(); asciiWallpaper?.pause();
   if (actRun) ctrl?.abort(); // an answer acting on the page stops when you close the panel
   if (embedded) { release(); tell('close'); } // the bookmarklet answers with "hidden" once it has faded out
   else if (popup) window.close();
@@ -3677,10 +3908,11 @@ function renderPrefs() {
   if (!preset) $('#tokNote').textContent = isUser() ? 'Right now it’s set to a custom length. Pick a size above to change it.' : `Right now it’s ${limits.maxTokens.toLocaleString()} tokens (set in /admin). Pick a size above to change it.`;
   const tokHelp = $('#tokHelp'); // (only the owner's wording talks about tokens)
   tokHelp.textContent = isUser() ? 'How long answers can be. Longer answers use more of today’s limit.' : 'The longest a reply can be, in tokens (a token is about three quarters of a word). Longer answers cost a little more.';
-  syncThemes(prefs.theme);
-  $('#extensionThemeNote').hidden = !extensionHost || !['glass', 'clear'].includes(prefs.theme);
-  $('#glassNote').hidden = !(!extensionHost && embedded && (prefs.theme === 'glass' && !hostV5 || prefs.theme === 'clear' && !hostV6));
-  $('#glassName').textContent = prefs.theme === 'clear' ? 'Clear' : 'Glass';
+  prefs.theme = THEMES.some(x => x[0] === prefs.theme) ? prefs.theme : 'winter';
+  syncThemes(prefs.theme); renderAppearance();
+  $('#extensionThemeNote').hidden = !extensionHost || prefs.theme !== 'clear';
+  $('#glassNote').hidden = !(!extensionHost && embedded && (prefs.theme === 'clear' && !hostV6));
+  $('#glassName').textContent = 'Clear';
   renderActs();
   renderPdf(); // pdf uploads (it fits the pills too)
   renderSheetPrefs(); // the settings redesign's rows (model, web, motion, panel) and the category list
@@ -3809,7 +4041,7 @@ function actLine(bot, name) {
 }
 // Sonnet's short notes between page steps ({t:'note'}), as small progress lines among the steps
 function actNote(bot, v) { const n = el('div', 'anote'); n.textContent = clip(v, 400); actSteps(bot).appendChild(n); scroll(); }
-function actSet(line, text, how) { line.className = 'astep ' + (how || 'live'); line.querySelector('.at').textContent = text; scroll(); }
+function actSet(line, text, how) { if (how === 'fail' || how === 'skip') appCursor.hide(); else if (!how) appCursor.follow(line, 'move'); line.className = 'astep ' + (how || 'live'); line.querySelector('.at').textContent = text; scroll(); }
 // the approval card stands in for the step line until you choose. It never takes the keyboard (see focus, above).
 function actAsk(run, line, now, info, wait) {
   return new Promise(resolve => {
@@ -3965,6 +4197,7 @@ async function actHand(run, ev, name, input, line, post, fail) {
     if (v === 'all') run.all = true;
   }
   actSet(line, now + '…');
+  appCursor.follow(line, op === 'fill' ? 'type' : 'click');
   if (info.nav) { // the page (and the panel with it) goes away on this click, so its result goes first
     await post({ result: { role: info.role, label: info.label, ok: 1 }, note: done });
     actSet(line, done, 'done');
@@ -3980,6 +4213,7 @@ async function actHand(run, ev, name, input, line, post, fail) {
 }
 // the answer ended (or you stopped it): cards still waiting give up, and steps still running say they stopped
 function actEnd(run) {
+  appCursor.hide();
   run.over = true;
   for (const done of [...run.asks]) done('stop');
   run.bot.querySelectorAll('.astep.live').forEach(l => actSet(l, l.querySelector('.at').textContent.replace(/…$/, '') + ' — stopped', 'skip'));
@@ -3995,6 +4229,7 @@ function closeMenus() {
   openMenu = null;
 }
 function toggleMenu(menu, btn) {
+  appCursor.follow($(btn), 'click');
   const show = openMenu !== menu;
   closeMenus();
   if (!show) return;
@@ -4034,7 +4269,7 @@ function catSummary(key) { // the grey line under a category's name in the narro
   const m = models.find(x => x.key === prefs.model) || models[0];
   switch (key) {
     case 'general': return `${modelWord(m)} · web search ${prefs.web ? 'on' : 'off'}`; // the composer's word for it
-    case 'appearance': return THEMES.find(t => t[0] === prefs.theme)?.[1] || 'Cocoa';
+    case 'appearance': return THEMES.find(t => t[0] === prefs.theme)?.[1] || 'Winter';
     case 'memory': return memoryLoaded ? `${plural(memoryRecords.length, 'website')} · ${plural(commands.length, 'command')}` : 'Notes for websites and / commands';
     case 'actions': return actWhy() ? 'Not available here' : prefs.actionsAuto ? 'Doesn’t ask first' : 'Asks before each click';
     case 'files': return 'PDFs and chat history';
@@ -4302,12 +4537,12 @@ function setStatus() {
 }
 function setMin(on) {
   if (!hostV2 || minimized === on) return;
-  minimized = on; body.classList.toggle('min', on);
+  minimized = on; appCursor.hide(); asciiWallpaper?.pause(); body.classList.toggle('min', on);
   $('#minBtn').title = on ? 'Expand' : 'Minimize';
   if (on) { closeSheet(); closeHistory(); closeMenus(); release(); } else unseen = false;
   const asPet = on ? petOn() : petMode;
   tell('min', on && asPet ? { on, pet: true, w: PET, h: PET, ...(petPos() && { pos: petPos() }) } : { on, w: 200, h: 46 });
-  petShow(on && asPet);
+  petShow(on && asPet); if (!on) asciiWallpaper?.refresh();
   setStatus();
   if (!on) setTimeout(focusView, 220);
 }
@@ -4510,7 +4745,7 @@ function renderMini() {
   const cur = petOn() ? 'panda' : 'pill';
   for (const b of $('#miniSeg').children) { const on = b.dataset.m === cur; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); b.disabled = b.dataset.m === 'panda' && !hostV13; }
   $('#miniNote').textContent = hostV13 ? 'Your companion walks around the page. Hover to pause, drag to move, or click to open.' : 'Pets need the newest bookmark. Drag the button from the homepage to your bookmarks bar again.';
-  $('#companionRow').hidden = !petOn();
+  $('#companionRow').hidden = false;
   if (sheetOpen) renderCompanions(); // the four little pictures are drawn once the first screen is up (warmUp) or Settings opens, not at start-up
   $('#roamRow').hidden = !petOn();
   $('#roamTog').setAttribute('aria-checked', String(store.get('pb_roam') !== 'off'));
@@ -4933,7 +5168,7 @@ $('#q').addEventListener('paste', async e => {
 const INK_COLORS = [['Red', '#ff3b30'], ['Yellow', '#ffd60a'], ['Green', '#30d158'], ['Blue', '#0a84ff'], ['White', '#ffffff'], ['Black', '#000000']];
 const INK_SIZES = [['Thin', .004, .022], ['Medium', .0075, .033], ['Thick', .014, .05]]; // line width and text height, as fractions of the long edge
 const INK_MAX = 2000; // long edge of what is sent, so it stays well under the server's 8 MB
-const INK_FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+const INK_FONT = 'Inter,ui-sans-serif,system-ui,sans-serif';
 const INK_TOOLS = [
   ['select', 'Select', 'Select: click a mark to pick it, drag to move it, Delete removes it', '<path d="M5 3l14 7-6 2-2 6z"/>'],
   ['pen', 'Pen', 'Pen: draw freehand', '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'],
@@ -5609,6 +5844,7 @@ const ICON_SEND = '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></s
 const ICON_STOP = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></svg>';
 let stopAt = 0;
 function stopMode(on) {
+  if (!on) appCursor.hide();
   const b = $('#sendBtn');
   stopAt = on ? performance.now() : 0;
   b.innerHTML = on ? ICON_STOP : ICON_SEND;
@@ -5797,11 +6033,11 @@ async function send() {
         if (ev.conversationId) named = true;
         if (ev.t === 'id' && reqBody.conversationId && ev.conversationId !== reqBody.conversationId && gen === chatGen) historyGone(u); // chat history
         if (ev.conversationId && gen === chatGen) convId = ev.conversationId;
-        if (ev.t === 'd') { acc += ev.v; renderer.queue(acc); }
+        if (ev.t === 'd') { acc += ev.v; renderer.queue(acc); appCursor.follow(out, 'type'); }
         else if (ev.t === 's') searchStep(bot, ev.q);
         else if (ev.t === 'act' && run) pageAct(run, ev);
         else if (ev.t === 'note') actNote(bot, ev.v); // page actions on Sonnet: a progress note
-        else if (ev.t === 'done') { renderer.flush(); refused = 'refusal' in ev; if (ctrl === mine) { ctrl = null; stopMode(false); } finish(bot, out, ev, acc); say(refused ? 'No answer this time' : 'Answer ready'); }
+        else if (ev.t === 'done') { appCursor.hide(); renderer.flush(); refused = 'refusal' in ev; if (ctrl === mine) { ctrl = null; stopMode(false); } finish(bot, out, ev, acc); say(refused ? 'No answer this time' : 'Answer ready'); }
         else if (ev.t === 'err') { if (ev.quota && cfg) { cfg.quota = ev.quota; renderQuota(); } if (!ev.conversationId) pdfBack(); throw new Error(ev.v); } // a broken-off answer stays in the chat
       }
     }
@@ -5885,7 +6121,7 @@ function expandCommand(c, input, what) {
   const t = c.own ? c.prompt : c.prompt(what);
   return c.needsInput ? t.replaceAll('{input}', () => input) : input ? `${t}\n\n${input}` : t;
 }
-function setBox(v, at = v.length) { q.value = v; autosize(); q.setSelectionRange(at, at); }
+function setBox(v, at = v.length) { if (v) appCursor.follow(q, 'type'); q.value = v; autosize(); q.setSelectionRange(at, at); }
 // a panel action, or a hint in place of sending
 function slashAct(plan) {
   if (plan.fill) setBox(`/${plan.fill.name} `);
@@ -6593,7 +6829,7 @@ let refreshingOpen = false;
 async function refreshOnOpen() {
   if (splashing || refreshingOpen) return;
   refreshingOpen = true;
-  if (glassOn || clearOn) syncGlass(true); // the page behind may have switched between light and dark
+  if (clearOn) syncClear(true); // the page behind may have switched between light and dark
   refreshSiteContext();
   try {
     await loadBoot(); // refresh settings/session in the background; the existing chat stays interactive

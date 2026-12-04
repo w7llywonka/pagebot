@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -26,7 +27,7 @@ const boot = (theme, prefs) => ({
 });
 const CHATS = [1, 2, 3].map(id => ({ id, title: `Chat ${id}`, site: 'news.example.test', url: 'https://news.example.test/a', updatedAt: new Date().toISOString() }));
 
-async function fixture(t, { width = 440, theme = 'ember', prefs } = {}) {
+async function fixture(t, { width = 440, theme = 'winter', prefs } = {}) {
   const context = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1000, height: 900 } });
   context.setDefaultTimeout(5000);
   const errors = [];
@@ -40,6 +41,7 @@ async function fixture(t, { width = 440, theme = 'ember', prefs } = {}) {
       });
     </script><iframe title="Pagebot" src="https://pagebot.example.test/widget?v=12" style="width:${width}px;height:700px;border:0"></iframe></body></html>`;
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url());
     const json = value => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: hostPage });
@@ -99,7 +101,7 @@ browserTest('a few pills stay on the same line as the buttons in a normal panel'
   assert.ok(Math.abs(pills[0].t - others[0].t) < 12, 'beside the + button');
 });
 
-for (const theme of ['glass', 'clear']) browserTest(`the history sheet in ${theme} hides the chat behind it, so nothing shows between the rows`, async t => {
+for (const theme of ['clear']) browserTest(`the history sheet in ${theme} hides the chat behind it, so nothing shows between the rows`, async t => {
   const { frame } = await fixture(t, { theme });
   await frame.locator('#q').fill('/'); // the chat has things on it (the empty-chat text and starters)
   await frame.locator('#histBtn').click();

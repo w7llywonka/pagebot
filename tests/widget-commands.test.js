@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -24,7 +25,7 @@ const finalEvent = { t: 'done', conversationId: 42, model: 'haiku', usage: { in:
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 
 const goCat = async (frame, name) => { if (await frame.locator('#shBack').isVisible()) await frame.locator('#shBack').click(); await frame.locator('#tab-' + name).click(); }; // Settings remembers the category you were in
-async function fixture(t, { standalone = false, commands = [], allowWeb = true, width = 440, height = 840, theme = 'ember' } = {}) {
+async function fixture(t, { standalone = false, commands = [], allowWeb = true, width = 440, height = 840, theme = 'winter' } = {}) {
   const context = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1000, height: 900 } });
   context.setDefaultTimeout(5000);
   const state = {
@@ -51,6 +52,7 @@ async function fixture(t, { standalone = false, commands = [], allowWeb = true, 
     <iframe title="Pagebot" src="https://pagebot.example.test/widget?v=7" style="width:${width}px;height:${height}px;border:0"></iframe>
     </body></html>`;
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url());
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: hostPage });
@@ -393,8 +395,8 @@ browserTest('Settings adds, edits, renames and deletes commands, and starters fo
   assert.equal(await f.frame.locator('#log .starters .mine').count(), 0);
 });
 
-browserTest('the list fits a narrow panel and has a backing in glass and clear', async t => {
-  for (const theme of ['glass', 'clear', 'paper']) {
+browserTest('the command list fits a narrow panel in every theme', async t => {
+  for (const theme of ['clear', 'winter', 'galaxy']) {
     const f = await fixture(t, { width: 300, height: 600, theme, commands: [TLDR, cmd('a-very-long-command-name', 'x '.repeat(400))] });
     await f.q.click();
     await f.page.keyboard.type('/');
@@ -431,11 +433,22 @@ browserTest('signing in as someone else swaps in their commands', async t => {
   await f.page.keyboard.type('/');
   await f.menu.waitFor();
   const names = await f.options();
-  assert.ok(names.includes('/bobs') && !names.includes('/tldr'), names.join(' '));
+  assert.ok(names.includes('/bobs') && !names.includes('/tldr'), JSON.stringify({ names, auth: f.state.requests.filter(r => ['/api/login','/api/boot'].includes(r.path)).map(r => ({ path:r.path, token:r.token, username:r.body?.username })) }));
   await f.q.fill('');
   await f.openSettings();
   assert.deepEqual(await f.frame.locator('#cmdList option').allTextContents(), ['New command…', '/bobs']);
   assert.equal(await f.frame.locator('#cmdName').inputValue(), '', 'the last account’s draft is gone');
+});
+
+browserTest('delayed sign-in focus respects the field the user has already chosen', async t => {
+  const f = await fixture(t);
+  await f.openSettings(); await goCat(f.frame, 'account');
+  await f.frame.evaluate(() => {
+    document.querySelector('#outBtn').click();
+    document.querySelector('#uPass').focus();
+  });
+  await f.frame.waitForTimeout(100);
+  assert.equal(await f.frame.evaluate(() => document.activeElement.id), 'uPass');
 });
 
 browserTest('text typed while the page is still coming in is sent with the message', async t => {

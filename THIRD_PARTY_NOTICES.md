@@ -44,3 +44,11 @@ Original files inside `ToxicFrog.zip`, before extracting frames:
 | `GreenBrown/ToxicFrogGreenBrown_Hurt.png` | `27862616afdf7d10502acb338e7ed57b093ec15bd57710dacd8bd6d5d80ad7f7` |
 
 The original cells are 48 × 48 pixels. Pagebot uses the eight idle, seven hop, and four hurt frames, cropping a common transparent 26 × 26 window beginning at `(8, 9)` in each source cell. The visible frog pixels remain unchanged and display at integer scales with nearest-neighbour rendering. The source does not contain a sleep animation: the app holds an authored quiet/blinking idle pose when the frog rests or the panel locks.
+
+## Inter font
+
+The shared chat interface bundles Inter Variable by Rasmus Andersson (https://rsms.me/inter/), licensed under the SIL Open Font License 1.1. The original license is in `public/assets/Inter-LICENSE.txt`. No remote font service is used at runtime.
+
+## Theme reference images
+
+The ASCII grids in `public/assets/wallpapers.json` derive from the Winter forest and Galaxy references supplied by the repository owner. The Snow cat grid is a stylized ASCII interpretation of the additional winter reference. Original raster reference pictures are not bundled.

@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -24,9 +25,9 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 const boot = {
-  authed: true, who: 'user', theme: 'ember', lockMinutes: 0,
+  authed: true, who: 'user', theme: 'winter', lockMinutes: 0,
   user: { id: 1, name: 'Test reader', status: 'trusted', allowWeb: true, allowActions: true, passcode: false },
-  prefs: { theme: 'ember', model: 'haiku', web: false, actions: true, actionsAuto: false },
+  prefs: { theme: 'winter', model: 'haiku', web: false, actions: true, actionsAuto: false },
   limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 },
   models: [{ key: 'haiku', label: 'Haiku' }],
 };
@@ -98,6 +99,7 @@ async function fixture(t, { prefs = {}, models = boot.models } = {}) {
     };
   });
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url());
     const json = value => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.hostname === 'shop.example.test') return url.pathname === '/' ? route.fulfill({ contentType: 'text/html', body: hostPage }) : route.fulfill({ status: 404, body: '' });

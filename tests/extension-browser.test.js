@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -24,9 +25,9 @@ const paragraph = 'A real article paragraph. ' + 'The complete argument is usefu
 const host = `<!doctype html><html><head><title>Reading fixture</title><style>body{margin:0;padding:20px;background:#e8f0e3;font:16px sans-serif}input{display:block;margin:12px 0}</style></head><body>
 <h1>Reading fixture</h1><p id="article">${paragraph}</p><label for="email">Email</label><input id="email" value="before@example.test"><label for="password">Password</label><input id="password" type="password" value="private-password"><input id="file" type="file"><button id="continue">Continue</button></body></html>`;
 const boot = {
-  authed: true, who: 'user', version: 14, theme: 'ember', lockMinutes: 0,
+  authed: true, who: 'user', version: 14, theme: 'winter', lockMinutes: 0,
   user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true, passcode: false },
-  prefs: { theme: 'ember', model: 'haiku', web: false, actions: true, actionsAuto: false },
+  prefs: { theme: 'winter', model: 'haiku', web: false, actions: true, actionsAuto: false },
   limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 }, models: [{ key: 'haiku', label: 'Haiku' }],
 };
 let browser, server, origin;
@@ -51,7 +52,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 
-async function fixture(t, { theme = 'ember' } = {}) {
+async function fixture(t, { theme = 'winter' } = {}) {
   const context = await browser.newContext({ viewport: { width: 1000, height: 900 }, reducedMotion: 'reduce' });
   context.setDefaultTimeout(6000);
   const state = { calls: [], acts: [], requests: [], errors: [], connected: true, prefs: { ...boot.prefs, theme } };
@@ -91,6 +92,7 @@ async function fixture(t, { theme = 'ember' } = {}) {
     window.__displayPickerCalls = 0;
     if (navigator.mediaDevices) navigator.mediaDevices.getDisplayMedia = async () => { window.__displayPickerCalls++; throw new Error('The extension must use its native capture bridge.'); };
   });
+  await context.route('**/assets/**', fulfillAsset);
   await context.route('**/api/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     state.requests.push({ path, body: request.postDataJSON() });
@@ -143,7 +145,7 @@ browserTest('packaged panel and extension widget use page context and screenshot
   const f = await fixture(t, { theme: 'clear' });
   assert.equal(await f.frame.locator('#minBtn').isVisible(), false);
   assert.equal(await f.frame.locator('#dockBtn').isVisible(), false);
-  assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), 'ember', 'browser side panels use an opaque theme');
+  assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), 'winter', 'browser side panels use an opaque theme');
   await f.frame.locator('#q').fill('Explain this page.'); await f.frame.locator('#sendBtn').click();
   await f.frame.waitForFunction(() => !!window.__push);
   assert.match(await f.frame.evaluate(() => window.__chatBody.page.text), /ARTICLE_CONCLUSION/);

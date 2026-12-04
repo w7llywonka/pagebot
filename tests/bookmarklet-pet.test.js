@@ -40,7 +40,7 @@ test('the pet frame is see-through on glass too, and the glass panel gets its lo
   assert.equal(box(p).shadow, 'none'); assert.equal(box(p).blur, '');
   p.message('min', { on: false, w: 200, h: 46 }); p.paint();
   assert.match(box(p).shadow, /rgba/); assert.match(box(p).blur, /blur/);
-  assert.equal(box(p).radius, '14px'); assert.equal(p.bot.pet, 0);
+  assert.equal(box(p).radius, '24px'); assert.equal(p.bot.pet, 0);
 });
 
 test('the old pill is exactly as before: 200 x 46 with a half-height radius and its shadow', () => {
@@ -94,7 +94,7 @@ test('opening the panel from the pet: the panel takes its normal size, radius an
   const p = page();
   p.message('min', { on: true, pet: true, w: 120, h: 120 }); p.paint();
   p.message('min', { on: false, w: 200, h: 46 }); p.paint();
-  assert.equal(box(p).radius, '14px');
+  assert.equal(box(p).radius, '24px');
   assert.equal(p.bot.min, 0);
   assert.equal(parseInt(box(p).w), p.bot.w);
 });

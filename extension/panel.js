@@ -25,7 +25,7 @@
       else { context.textContent = new URL(value.tab.url).hostname; context.title = value.tab.title; showNotice(''); }
     } catch { context.textContent = 'Extension needs to be reloaded'; showNotice('Reload this extension in your browser, then click the Pagebot toolbar button again.'); }
   }
-  const controls = new Set(['ready', 'hide', 'show', 'close', 'where', 'glass', 'clear']);
+  const controls = new Set(['ready', 'hide', 'show', 'close', 'where', 'glass', 'clear', 'appearance']);
   const operations = new Map([['page', 'page'], ['tool', 'tool'], ['act', 'act'], ['find', 'find'], ['extensionCapture', 'capture']]);
   window.addEventListener('message', async event => {
     if (event.source !== frame.contentWindow || event.origin !== origin || !event.data || typeof event.data !== 'object') return;
@@ -40,6 +40,16 @@
       } else if (data.type === 'close') {
         closed = true; frame.hidden = true; fallback.hidden = false; post({type: 'hidden'}); reply({});
         if (typeof chrome.sidePanel?.close === 'function') chrome.sidePanel.close({tabId}).catch(() => {});
+      } else if (data.type === 'appearance') {
+        const root = document.documentElement;
+        root.dataset.theme = data.theme === 'galaxy' ? 'galaxy' : 'winter';
+        for (const [key, value] of [['--accent', data.accent], ['--on-accent', data.ink]]) {
+          if (typeof value === 'string' && /^#[\da-f]{6}$/i.test(value)) root.style.setProperty(key, value);
+          else root.style.removeProperty(key);
+        }
+        const fonts = {inter: 'Inter,ui-sans-serif,system-ui,sans-serif', rounded: 'ui-rounded,Inter,system-ui,sans-serif', humanist: 'Verdana,sans-serif', serif: 'Georgia,serif'};
+        root.style.fontFamily = Object.hasOwn(fonts, data.font) ? fonts[data.font] : fonts.inter;
+        reply({});
       } else if (data.type === 'where') reply({pos: {r: 0, b: 0}, size: {w: innerWidth, h: innerHeight}});
       else if (data.type === 'glass' || data.type === 'clear') reply({light: false});
       else reply({}); // native captures exclude the side panel, so hide/show are unnecessary

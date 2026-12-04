@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 // Like the other widget tests this needs no pagebot server or database, but the page comes from a small local server instead
 // of a routed fixture, because these tests need what a route can't do: hold the page back half way (everything before the
 // main script, as on a slow connection) and stream an answer in pieces. The host page is on 127.0.0.1 and pagebot on
-// localhost, which are different sites, as the page and the panel are in real use. The page is sent with the policy
+// localhost on separate ports, retaining real cross-origin messages while allowing storage under managed browser policy. The page is sent with the policy
 // server.js gives it (inline scripts by hash, connect-src 'self'), so a script or request the policy blocks fails here.
 // To watch these fail on an older page: PAGEBOT_WIDGET_FILE=old.html node --test tests/widget-startup.test.js
 const require = createRequire(import.meta.url);
@@ -29,14 +29,14 @@ before(async () => {
 after(async () => { await browser?.close(); for (const s of servers) { s.closeAllConnections(); s.close(); } }); // (a test that failed half way may have left one open)
 
 const account = {
-  version: 13, authed: true, who: 'user', theme: 'ember', lock: 'password', passwordSet: true, accounts: { on: true, signup: true }, lockMinutes: 0,
+  version: 13, authed: true, who: 'user', theme: 'winter', lock: 'password', passwordSet: true, accounts: { on: true, signup: true }, lockMinutes: 0,
   user: { id: 1, name: 'Test reader', status: 'trusted', allowWeb: true, passcode: false },
-  prefs: { theme: 'ember', model: 'haiku', web: false },
+  prefs: { theme: 'winter', model: 'haiku', web: false },
   limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 },
   models: [{ key: 'haiku', label: 'Haiku' }],
   commands: [], commandLimits: { maxCommands: 50, maxPrompt: 2000, maxStarters: 3, reserved: [] },
 };
-const signedOut = { version: 13, authed: false, theme: 'ember', lock: 'password', passwordSet: true, accounts: { on: true, signup: true } };
+const signedOut = { version: 13, authed: false, theme: 'winter', lock: 'password', passwordSet: true, accounts: { on: true, signup: true } };
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (what, check, ms = 5000) => {
@@ -47,7 +47,7 @@ const until = async (what, check, ms = 5000) => {
 const bootBack = frame => until('the boot answer to be in the page', () => frame.evaluate(() => performance.getEntriesByType('resource').some(e => e.name.endsWith('/api/boot'))));
 // an init script for a busy host page: what the panel says reaches the bookmark only when the test calls __letGo(), all of it and in order
 const busyHost = () => {
-  if (location.hostname !== '127.0.0.1') return;
+  if (location.pathname !== '/page') return;
   const held = [], hold = e => { const f = document.getElementById('__pagebot'); if (f && e.source === f.contentWindow) { e.stopImmediatePropagation(); held.push(e); } };
   addEventListener('message', hold);
   window.__letGo = () => { removeEventListener('message', hold); for (const e of held.splice(0)) dispatchEvent(new MessageEvent('message', { data: e.data, origin: e.origin, source: e.source })); };
@@ -64,6 +64,10 @@ async function fixture(t, { standalone = false, token = 'test-session', store = 
     const url = new URL(req.url, 'http://x'), json = (value, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); };
     if (url.pathname === '/page') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(`<!doctype html><html><body style="margin:0"><p id="words">Host page text.</p>
       <script>window.hostRequests = []; addEventListener('message', e => { const f = document.getElementById('__pagebot'); if (f && e.source === f.contentWindow) window.hostRequests.push(e.data); });</script></body></html>`); }
+    if (url.pathname.startsWith('/assets/')) {
+      const file = url.pathname.slice('/assets/'.length);
+      if (['wallpapers.json','inter-latin.woff2'].includes(file)) { res.writeHead(200, { 'Content-Type': file.endsWith('.woff2') ? 'font/woff2' : 'application/json' }); return res.end(await readFile(new URL('../public/assets/' + file, import.meta.url))); }
+    }
     if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
     if (url.pathname === '/widget' || url.pathname === '/chat') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': CSP(url.pathname === '/widget' ? '*' : "'none'") });
@@ -97,12 +101,15 @@ async function fixture(t, { standalone = false, token = 'test-session', store = 
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   servers.add(server);
-  const port = server.address().port, HOST = `http://127.0.0.1:${port}`, ORIGIN = `http://localhost:${port}`;
+  // A second loopback origin keeps the real iframe boundary without Chromium’s cross-site localhost storage denial.
+  const hostServer = http.createServer((req, res) => server.emit('request', req, res));
+  await new Promise(r => hostServer.listen(0, '127.0.0.1', r)); servers.add(hostServer);
+  const port = server.address().port, HOST = `http://localhost:${hostServer.address().port}`, ORIGIN = `http://localhost:${port}`;
   const context = await browser.newContext({ viewport });
   context.setDefaultTimeout(8000);
   t.after(async () => {
     gate.resolve(); bootGate?.resolve(); chatGate?.resolve();
-    await context.close(); server.closeAllConnections(); await new Promise(r => server.close(r)); servers.delete(server);
+    await context.close(); server.closeAllConnections(); await new Promise(r => server.close(r)); servers.delete(server); hostServer.closeAllConnections(); await new Promise(r => hostServer.close(r)); servers.delete(hostServer);
     assert.deepEqual(state.errors.filter(e => !quiet.some(q => q.test(e))), [], 'no browser errors or unexpected requests');
   });
   await context.addInitScript(([session, items]) => {
@@ -276,46 +283,46 @@ browserTest('a panel shown while the page is still arriving can be closed, even 
   assert.equal(f.state.boots.length, 1);
 });
 
-browserTest('a Glass or Clear panel shown while the page is still arriving already looks like it: the page behind blurred, or no shadow', async t => {
+browserTest('Clear is already shadow-free and follows the host page while the main script is still arriving', async t => {
   // every change the bookmark makes to the frame's look on the host page
   const init = () => {
-    if (location.hostname !== '127.0.0.1') return;
+    if (location.pathname !== '/page') return;
     window.__looks = [];
     new MutationObserver(() => { const f = document.getElementById('__pagebot'); if (f) window.__looks.push([f.style.opacity, f.style.boxShadow, f.style.backdropFilter]); })
       .observe(document, { subtree: true, attributes: true, attributeFilter: ['style'] });
   };
   const root = frame => frame.evaluate(() => [document.documentElement.dataset.blur ?? null, document.documentElement.dataset.page ?? null]);
-  for (const theme of ['glass', 'clear']) {
+  for (const theme of ['clear']) {
     const f = await fixture(t, { hold: true, init, store: { pb_theme: theme }, boot: { ...account, theme, prefs: { ...account.prefs, theme } } });
     const frame = await f.open();
     await until('the panel to be shown', f.shown);
     const seen = (await f.page.evaluate(() => window.__looks)).filter(([opacity]) => opacity !== '0');
     assert.ok(seen.length, 'shown');
-    for (const [, shadow, blur] of seen) if (theme === 'glass') assert.match(blur, /blur/, 'never shown without the blur'); else assert.equal(shadow, 'none', 'never shown with a shadow');
+    for (const [, shadow] of seen) assert.equal(shadow, 'none', 'Clear is never shown with a shadow');
     // and inside, the glass knows the page behind is light, as it did when the main script asked
     await until('the panel to know the page behind', async () => (await root(frame))[1]);
     assert.equal(await frame.evaluate(() => document.readyState), 'loading', 'the main script has not arrived');
-    assert.deepEqual(await root(frame), [theme === 'glass' ? '1' : null, 'light'], theme);
+    assert.deepEqual(await root(frame), [null, 'light'], theme);
     f.release(); await f.ready(); await sleep(300);
-    assert.deepEqual(await root(frame), [theme === 'glass' ? '1' : null, 'light'], 'the main script carries on from that answer');
+    assert.deepEqual(await root(frame), [null, 'light'], 'the main script carries on from that answer');
     assert.deepEqual((await f.host(theme)).map(r => r.on), [true], 'and does not ask again');
   }
   // the account's theme turns out to be another one: the glass the head script asked for is put away again
-  const f = await fixture(t, { hold: true, init, store: { pb_theme: 'glass' } });
+  const f = await fixture(t, { hold: true, init, store: { pb_theme: 'clear' } });
   const frame = await f.open();
   await until('the panel to know the page behind', async () => (await root(frame))[1]);
   f.release(); await f.ready();
-  await until('the theme from the server', () => frame.evaluate(() => document.documentElement.dataset.theme === 'ember'));
+  await until('the theme from the server', () => frame.evaluate(() => document.documentElement.dataset.theme === 'winter'));
   assert.deepEqual(await root(frame), [null, null]);
-  assert.deepEqual((await f.host('glass')).map(r => r.on), [true, false]);
+  assert.deepEqual((await f.host('clear')).map(r => r.on), [true, false]);
   assert.doesNotMatch(await f.page.evaluate(() => document.getElementById('__pagebot').style.backdropFilter), /blur/);
   // and when the bookmark's answer to the head script only comes after that (a busy page), it is not put on the panel
-  const busy = await fixture(t, { init: busyHost, store: { pb_theme: 'glass' } });
+  const busy = await fixture(t, { init: busyHost, store: { pb_theme: 'clear' } });
   const late = await busy.open();
-  await until('the theme from the server', () => late.evaluate(() => document.documentElement.dataset.theme === 'ember'));
+  await until('the theme from the server', () => late.evaluate(() => document.documentElement.dataset.theme === 'winter'));
   await busy.page.evaluate(() => window.__letGo());
   await until('the panel to be shown', busy.shown); await busy.ready(); await sleep(300);
-  assert.deepEqual((await busy.host('glass')).map(r => r.on), [true, false]);
+  assert.deepEqual((await busy.host('clear')).map(r => r.on), [true, false]);
   assert.deepEqual(await root(late), [null, null], 'no glass marks on a Carbon panel');
 });
 

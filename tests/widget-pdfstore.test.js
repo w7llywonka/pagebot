@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -17,7 +18,7 @@ after(async () => { await browser?.close(); });
 
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n', 'latin1');
 const MB = 1048576;
-const boot = (theme = 'ember', user = {}) => ({
+const boot = (theme = 'winter', user = {}) => ({
   authed: true, who: 'user', theme, lockMinutes: 0, version: 8,
   user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowPdf: true, passcode: false, ...user },
   prefs: { theme, model: 'haiku', web: false },
@@ -30,7 +31,7 @@ const stored = () => [
   { id: 10, name: 'notes.pdf', size: 0.25 * MB, pages: 2, createdAt: '2026-09-20T12:00:00Z', inChat: false, chatId: null, chatTitle: null },
 ];
 
-async function fixture(t, { standalone = false, theme = 'ember', pdfs = stored(), cap = 10 * MB, upload, size = { width: 1000, height: 900 }, frameW = 440 } = {}) {
+async function fixture(t, { standalone = false, theme = 'winter', pdfs = stored(), cap = 10 * MB, upload, size = { width: 1000, height: 900 }, frameW = 440 } = {}) {
   const context = await browser.newContext({ reducedMotion: 'reduce', viewport: size });
   context.setDefaultTimeout(5000);
   const state = { requests: [], errors: [], pdfs: pdfs.map(p => ({ ...p })), deleteStatus: 200 };
@@ -48,6 +49,7 @@ async function fixture(t, { standalone = false, theme = 'ember', pdfs = stored()
       });
     </script><iframe title="Pagebot" src="https://pagebot.example.test/widget?v=8" style="width:${frameW}px;height:840px;border:0"></iframe></body></html>`;
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url()), method = request.method();
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: hostPage });
@@ -249,14 +251,14 @@ browserTest('a reopened chat with two PDFs keeps ◆ out until both are deleted'
   assert.equal(await f.frame.locator('.msg.user .fchip.gone').count(), 2);
 });
 
-for (const theme of ['glass', 'clear', 'paper', 'midnight']) {
+for (const theme of ['clear', 'winter', 'galaxy']) {
   browserTest(`the sheet reads well in the ${theme} theme, framed and narrow`, async t => {
     const f = await fixture(t, { theme, frameW: 300 });
     await f.openFromMenu();
     const sheet = f.frame.locator('#pdfs');
     const css = await sheet.evaluate(el => { const s = getComputedStyle(el); return { bg: s.backgroundColor, pos: s.position }; });
     assert.equal(css.pos, 'absolute');
-    if (theme !== 'glass' && theme !== 'clear') assert.notEqual(css.bg, 'rgba(0, 0, 0, 0)', 'an opaque sheet over the chat');
+    if (theme !== 'clear' && theme !== 'clear') assert.notEqual(css.bg, 'rgba(0, 0, 0, 0)', 'an opaque sheet over the chat');
     else assert.ok(await sheet.evaluate(el => getComputedStyle(el).backdropFilter !== 'none' || getComputedStyle(el).webkitBackdropFilter !== 'none'), 'glass blurs what is behind');
     if (theme === 'clear') {
       await f.frame.waitForFunction(() => getComputedStyle(document.querySelector('#composer')).visibility === 'hidden');

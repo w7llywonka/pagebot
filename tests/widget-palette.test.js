@@ -19,8 +19,8 @@ function failures(name, t, base) {
   return out;
 }
 
-test('the palette reads the real tokens: all eleven solid themes are listed and fully defined', () => {
-  assert.deepEqual(SOLID, ['ember', 'paper', 'midnight', 'forest', 'dusk', 'sakura', 'terminal', 'pond', 'orbit', 'void', 'arcade']);
+test('the palette reads the real tokens: Winter and Galaxy are listed and fully defined', () => {
+  assert.deepEqual(SOLID, ['winter', 'galaxy']);
   for (const name of SOLID) {
     const t = themeTokens(rules, name);
     for (const n of ['--bg', '--panel', '--tint', '--user', '--code', '--chip-on', '--line', '--edge', '--text', '--muted', '--accent', '--on-accent', '--err', '--warn', '--err-tint', '--warn-tint'])
@@ -33,14 +33,10 @@ test('every solid theme passes 4.5:1 for text and 3:1 for control outlines', () 
   assert.deepEqual(bad, []);
 });
 
-test('Glass and Clear stay readable over the page behind them', () => {
-  const bodyBg = sel => { const all = [...widget.matchAll(new RegExp(sel.replace(/[[\]]/g, '\\$&') + ' body\\{background:([^;}]+)[;}]', 'g'))]; return parseColor(all.at(-1)[1]); };
+test('Clear stays readable over the page behind them', () => {
   const bad = [];
   for (const page of [null, 'light']) {
     const behind = page ? [64, 64, 64, 1] : [192, 192, 192, 1]; // a dark grey picture on a light page, a light grey one on a dark page
-    // Glass: everything sits on the body's tint, laid over the page
-    const g = themeTokens(rules, 'glass', page), glassBase = over(bodyBg(page ? ':root[data-theme=glass][data-page=light]' : ':root[data-theme=glass]'), behind);
-    bad.push(...failures('glass' + (page ? '/light page' : ''), { ...g, '--bg': 'transparent' }, () => glassBase));
     // Clear: the words carry their own backing (--pop), so the panel's own colours are measured on it
     const c = themeTokens(rules, 'clear', page), pop = over(parseColor(c['--pop']), behind);
     bad.push(...failures('clear' + (page ? '/light page' : ''), { ...c, '--bg': c['--pop'], '--panel': c['--pop'] }, () => pop));

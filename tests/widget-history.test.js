@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -16,9 +17,9 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 const boot = {
-  authed: true, who: 'user', theme: 'ember', lockMinutes: 0,
+  authed: true, who: 'user', theme: 'winter', lockMinutes: 0,
   user: { id: 1, name: 'Test reader', status: 'trusted', allowWeb: true, passcode: false },
-  prefs: { theme: 'ember', model: 'haiku', web: false },
+  prefs: { theme: 'winter', model: 'haiku', web: false },
   limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 },
   models: [{ key: 'haiku', label: 'Haiku' }],
 };
@@ -40,13 +41,14 @@ const DETAIL = {
   earlier: false,
 };
 
-async function fixture(t, { who = 'user', theme = 'ember', chats = CHATS, size = { width: 1000, height: 900 }, standalone = true, pages } = {}) {
+async function fixture(t, { who = 'user', theme = 'winter', chats = CHATS, size = { width: 1000, height: 900 }, standalone = true, pages } = {}) {
   const context = await browser.newContext({ reducedMotion: 'reduce', viewport: size, timezoneId: TZ });
   context.setDefaultTimeout(5000);
   const state = { requests: [], errors: [], chats: [...chats], removedAll: false };
   t.after(async () => { await context.close(); assert.deepEqual(state.errors, [], 'no browser errors or unexpected requests'); });
   await context.addInitScript(() => localStorage.setItem('pb_token', 'test-session'));
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url());
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.pathname === '/widget' || url.pathname === '/chat') return route.fulfill({ contentType: 'text/html', body: widget });
@@ -181,7 +183,7 @@ browserTest('the owner is not told someone else can see it; new chat closes hist
   assert.equal(await f.frame.locator('#histBtn').getAttribute('aria-expanded'), 'false');
 });
 
-for (const theme of ['glass', 'clear', 'ember']) browserTest(`history is readable in the ${theme} theme and fits a narrow panel`, async t => {
+for (const theme of ['clear', 'winter', 'galaxy']) browserTest(`history is readable in the ${theme} theme and fits a narrow panel`, async t => {
   const f = await fixture(t, { theme, size: { width: 300, height: 700 } });
   await f.frame.locator('#q').fill('hello'); // something behind the sheet
   await f.openHist();

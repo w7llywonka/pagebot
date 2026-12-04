@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -20,14 +21,14 @@ after(async () => { await browser?.close(); });
 
 const ORIGIN = 'https://pagebot.example.test';
 const account = {
-  version: 8, authed: true, who: 'user', theme: 'paper', lockMinutes: 0, lock: 'password', passwordSet: true, accounts: { on: true, signup: true },
+  version: 8, authed: true, who: 'user', theme: 'winter', lockMinutes: 0, lock: 'password', passwordSet: true, accounts: { on: true, signup: true },
   user: { name: 'maya', status: 'trusted', allowWeb: true, allowSonnet: true, passcode: false },
-  prefs: { theme: 'paper', model: 'haiku', web: false },
+  prefs: { theme: 'winter', model: 'haiku', web: false },
   limits: { maxTokens: 2048, maxTokensCap: 8000, pageTokens: 5000, maxSearches: 3 },
   models: [{ key: 'haiku', label: 'Haiku 5.5' }, { key: 'sonnet', label: 'Sonnet 5.5' }],
   quota: { pct: 10 },
 };
-const signedOut = signup => ({ version: 8, theme: 'paper', lock: 'password', passwordSet: true, accounts: { on: true, signup }, authed: false });
+const signedOut = signup => ({ version: 8, theme: 'winter', lock: 'password', passwordSet: true, accounts: { on: true, signup }, authed: false });
 const done = (extra = {}) => ({ t: 'done', conversationId: 42, model: 'Haiku 5.5', stop: 'end_turn', ...extra });
 // WCAG contrast of two computed colours ("rgb(…)" / "rgba(…)"), the top one laid over the bottom one
 const rgb = c => c.match(/[\d.]+/g).map(Number);
@@ -57,6 +58,7 @@ async function fixture(t, { boot = account, token = true, store = {}, chat, chat
     };
   }, [token, store]);
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url());
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.pathname === '/chat') return route.fulfill({ contentType: 'text/html', body: widget });
@@ -145,7 +147,7 @@ browserTest('the waiting screen copies your username to send to the person who i
 });
 
 browserTest('a failed answer keeps what arrived in its normal colour, says what happened plainly, and Try again sends it again', async t => {
-  const { page, state, ask } = await fixture(t, { store: { pb_theme: 'paper' }, chat: (body, n) => n === 1 // (the first frame's theme is the boot's: no colours in transition)
+  const { page, state, ask } = await fixture(t, { store: { pb_theme: 'winter' }, chat: (body, n) => n === 1 // (the first frame's theme is the boot's: no colours in transition)
     ? { events: [{ t: 'id', conversationId: 42 }, { t: 'd', v: 'The first half of an answer.' }, { t: 'err', v: 'The API is overloaded — try again in a moment.', conversationId: 42 }] }
     : { events: [{ t: 'd', v: 'The whole answer this time.' }, done()] } });
   await ask('Tell me about this');
@@ -186,7 +188,7 @@ browserTest('a dropped connection says so in plain words, and Try again puts the
 });
 
 browserTest('at the daily limit: a calm card, a quieter Send that still works, the question back in the box, and trying again adds nothing new', async t => {
-  const { page, state, ask } = await fixture(t, { boot: { ...account, quota: { pct: 97 } }, store: { pb_theme: 'paper' },
+  const { page, state, ask } = await fixture(t, { boot: { ...account, quota: { pct: 97 } }, store: { pb_theme: 'winter' },
     chat: () => ({ status: 429, json: { error: 'You’ve used today’s limit. It resets at midnight.', quota: { pct: 100 } } }) });
   assert.equal(await page.locator('#limitCard').isVisible(), false, 'nothing before the limit');
   await ask('One more question');
@@ -202,7 +204,7 @@ browserTest('at the daily limit: a calm card, a quieter Send that still works, t
   const nudge = await page.evaluate(() => [...document.styleSheets].flatMap(s => [...s.cssRules]).filter(r => r.selectorText === '#limitCard.nudge')
     .map(r => parseFloat(r.style.animationDuration) / (r.style.animationDuration.endsWith('ms') ? 1000 : 1)));
   assert.ok(nudge.length && nudge.every(s => s >= .12 && s <= .2), `the card's nudge is a short one, 120 to 200ms (${nudge}s)`);
-  await sendKeepsContrast(page, 'paper');
+  await sendKeepsContrast(page, 'winter');
   await page.locator('#sendBtn').click(); // the server still decides (it may be past midnight)
   for (let i = 0; i < 100 && state.chats.length < 2; i++) await page.waitForTimeout(50);
   assert.equal(state.chats.length, 2);
@@ -226,13 +228,13 @@ async function sendKeepsContrast(page, theme) {
   assert.ok(contrast(m.arrow, m.fill) >= 4.5, `${theme}: its arrow is ${contrast(m.arrow, m.fill).toFixed(2)}`);
 }
 
-browserTest('at the limit the quieter Send keeps its contrast in Blossom and in every other solid theme', async t => {
-  const sakura = { ...account, theme: 'sakura', prefs: { ...account.prefs, theme: 'sakura' }, quota: { pct: 100 } };
-  const { page } = await fixture(t, { boot: sakura, store: { pb_theme: 'sakura' } });
+browserTest('at the limit the quieter Send keeps its contrast in Winter and in every other solid theme', async t => {
+  const sakura = { ...account, theme: 'winter', prefs: { ...account.prefs, theme: 'winter' }, quota: { pct: 100 } };
+  const { page } = await fixture(t, { boot: sakura, store: { pb_theme: 'winter' } });
   await page.locator('#limitCard').waitFor({ state: 'visible' });
-  await sendKeepsContrast(page, 'sakura');
+  await sendKeepsContrast(page, 'winter');
   const solid = [...widget.slice(widget.indexOf('const THEMES = ['), widget.indexOf('const light = matchMedia')).matchAll(/^\s*\['([a-z]+)', '[^']+', '#/gm)].map(m => m[1]);
-  assert.equal(solid.length, 11);
+  assert.equal(solid.length, 2);
   for (const name of solid) { // (Glass and Clear: the same tokens, measured over a page in widget-palette.test.js)
     await page.evaluate(name => { document.documentElement.dataset.theme = name; document.getAnimations().forEach(a => a.finish()); }, name);
     await sendKeepsContrast(page, name);
@@ -253,7 +255,7 @@ browserTest('on a short panel, banners and the limit card never leave a starter 
   const cases = [
     ['at the limit, 380x560', { quota: { pct: 100 } }, { width: 380, height: 560 }, {}, { starters: true }],
     ['two banners, 380x560', { restriction, announcement: longNews }, { width: 380, height: 560 }, {}, { starters: true }],
-    ['two banners in Terminal, 720x720 (the panel’s usual size)', { restriction, announcement: longNews, theme: 'terminal', prefs: { ...account.prefs, theme: 'terminal' } }, { width: 720, height: 720 }, { pb_theme: 'terminal' }, { theme: 'terminal', starters: true, annFolded: false }],
+    ['two banners in Winter, 720x720 (the panel’s usual size)', { restriction, announcement: longNews, theme: 'winter', prefs: { ...account.prefs, theme: 'winter' } }, { width: 720, height: 720 }, { pb_theme: 'winter' }, { theme: 'winter', starters: true, annFolded: false }],
     ['two banners and the limit, 720x640', { restriction, announcement: longNews, quota: { pct: 100 } }, { width: 720, height: 640 }, {}, { help: false, annFolded: true, starters: false }],
     ['two banners and the limit, 380x560', { restriction, announcement: longNews, quota: { pct: 100 } }, { width: 380, height: 560 }, {}, { help: false, annFolded: true, starters: false }],
     ['two banners with room to spare, 900x800', { restriction, announcement: longNews }, { width: 900, height: 800 }, {}, { help: true, starters: true, annFolded: false }],
@@ -480,9 +482,9 @@ browserTest('Settings: the model names push the control under the words instead 
   assert.ok(seg.y >= words.y + words.height - 1, 'the control sits under it');
 });
 
-browserTest('in Glass the × on an attached picture can be seen', async t => {
-  const glass = { ...account, theme: 'glass', prefs: { ...account.prefs, theme: 'glass' } };
-  const { page } = await fixture(t, { boot: glass, store: { pb_theme: 'glass' } });
+browserTest('in Clear the × on an attached picture can be seen', async t => {
+  const glass = { ...account, theme: 'clear', prefs: { ...account.prefs, theme: 'clear' } };
+  const { page } = await fixture(t, { boot: glass, store: { pb_theme: 'clear' } });
   await page.locator('#addBtn').click();
   await page.locator('#shotBtn').click();
   await page.locator('#att img[src^="data:image"]').waitFor();

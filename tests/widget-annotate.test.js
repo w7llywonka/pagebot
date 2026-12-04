@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -17,7 +18,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-const boot = (theme = 'ember') => ({
+const boot = (theme = 'winter') => ({
   authed: true, who: 'user', theme, lockMinutes: 0,
   user: { id: 1, name: 'Test reader', status: 'trusted', allowWeb: true, passcode: false },
   prefs: { theme, model: 'haiku', web: false },
@@ -27,7 +28,7 @@ const boot = (theme = 'ember') => ({
 const done = { t: 'done', conversationId: 42, model: 'haiku', usage: { in: 50, out: 20 }, stop: 'end_turn' };
 
 // The panel on /chat, or inside a host page in an iframe of the given size. `hold`: the next answer waits (to stop it, or unsend).
-async function fixture(t, { standalone = true, theme = 'ember', viewport = { width: 900, height: 900 }, frame: size = { width: 440, height: 840 }, motion = 'reduce' } = {}) {
+async function fixture(t, { standalone = true, theme = 'winter', viewport = { width: 900, height: 900 }, frame: size = { width: 440, height: 840 }, motion = 'reduce' } = {}) {
   const context = await browser.newContext({ reducedMotion: motion, viewport });
   context.setDefaultTimeout(5000);
   const state = { requests: [], errors: [], hold: null };
@@ -59,6 +60,7 @@ async function fixture(t, { standalone = true, theme = 'ember', viewport = { wid
     });
   </script><iframe title="Pagebot" src="https://pagebot.example.test/widget?v=7" style="width:${size.width}px;height:${size.height}px;border:0"></iframe></body></html>`;
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url());
     const json = value => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: hostPage });
@@ -574,7 +576,7 @@ browserTest('the big panel (a wide window) centres the tools and the picture fit
   assert.ok(isRed(await f.px(0.35, 0.2)) || isRed(await f.px(0.35, 0.203)) || isRed(await f.px(0.35, 0.197)), 'the circle is where it was on the picture');
 });
 
-for (const theme of ['ember', 'paper', 'midnight', 'forest', 'dusk', 'sakura', 'terminal', 'pond', 'orbit', 'void', 'arcade', 'glass', 'clear']) {
+for (const theme of ['winter', 'galaxy', 'clear']) {
   browserTest(`the sheet is readable and backed in the ${theme} theme`, async t => {
     const f = await fixture(t, { theme, standalone: false });
     await f.paste();
@@ -585,7 +587,7 @@ for (const theme of ['ember', 'paper', 'midnight', 'forest', 'dusk', 'sakura', '
         done: css('#inkDone').backgroundColor, text: ink.color, shadow: css('#ink .inkbar b').textShadow };
     });
     const alpha = c => { const m = /rgba?\(([^)]+)\)/.exec(c); const p = m[1].split(',').map(Number); return p.length > 3 ? p[3] : 1; };
-    if (theme === 'glass' || theme === 'clear') {
+    if (theme === 'clear' || theme === 'clear') {
       assert.ok(alpha(look.bg) >= .8, `${theme} gets a real backing (${look.bg})`);
       assert.deepEqual(look.visible, [], 'and the chat doesn’t ghost through it');
       if (theme === 'clear') assert.equal(look.shadow, 'none', 'no halo on top of the backing');

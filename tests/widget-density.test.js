@@ -1,3 +1,4 @@
+import { fulfillAsset } from './helpers/assets.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -17,13 +18,13 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 const ORIGIN = 'https://pagebot.example.test';
-const THEMES = ['auto', 'ember', 'paper', 'midnight', 'forest', 'dusk', 'sakura', 'terminal', 'pond', 'orbit', 'void', 'arcade', 'glass', 'clear'];
+const THEMES = ['clear', 'winter', 'galaxy'];
 const CONCRETE = THEMES.filter(t => t !== 'auto'); // Auto is Ember or Paper, whichever the device prefers; it has no look of its own
 const done = { t: 'done', conversationId: 42, model: 'haiku', usage: { in: 50, out: 20 }, stop: 'end_turn' };
 const ANSWER = '## The two plans\n\nHere is how they compare:\n\n| Plan | Price | Seats |\n|---|---:|---:|\n| Starter | $5 | 1 |\n| Team | $20 | 10 |\n\nWhat you get:\n\n- Fast answers on any page\n- A **shared** history\n- Works with `Haiku` and Sonnet\n\n```js\nconst plan = pick(\'team\');\nconsole.log(plan.price, "a long line to make the block scroll sideways instead of wrapping");\n```\n\n> A quote, for good measure.\n\nIf you want the Team plan, say so.';
 
 // width: the panel's width; standalone: /chat in a window that wide; density: what is saved; extraBoot: lock screen, ban notice
-async function fixture(t, { width = 720, height = 760, standalone = false, density, theme = 'ember', boot: extraBoot = {}, store = {}, query = '' } = {}) {
+async function fixture(t, { width = 720, height = 760, standalone = false, density, theme = 'winter', boot: extraBoot = {}, store = {}, query = '' } = {}) {
   const context = await browser.newContext({ reducedMotion: 'reduce', viewport: standalone ? { width, height } : { width: width + 40, height: height + 40 } });
   context.setDefaultTimeout(5000);
   const state = { errors: [], prefs: { theme, model: 'haiku', web: false, actions: false } };
@@ -47,6 +48,7 @@ async function fixture(t, { width = 720, height = 760, standalone = false, densi
   });
   const chats = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, title: ['Summarise this article', 'Why is the sky blue?', 'A rather long title that has to be cut off by the row'][i % 3], site: 'news.example.test', updatedAt: new Date(Date.now() - i * 8e6).toISOString(), snippet: null }));
   await context.route('**/*', async route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const request = route.request(), url = new URL(request.url()), method = request.method();
     const json = v => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
     if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: hostPage });
@@ -119,7 +121,7 @@ browserTest('the default is Comfortable: no class on <html>, nothing saved, and 
   const f = await fixture(t);
   assert.equal(await f.dense(), false);
   assert.equal(await f.saved(), null);
-  assert.equal(await f.frame.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--hd').trim()), '52px', 'today’s header, unchanged');
+  assert.equal(await f.frame.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--hd').trim()), '56px', 'the phone header');
   await f.opens(); await f.go('appearance');
   assert.deepEqual(await f.frame.locator('#densitySeg button').allInnerTexts(), ['Comfortable', 'Compact']);
   assert.equal(await f.frame.locator('#densitySeg .on').innerText(), 'Comfortable');
@@ -178,9 +180,10 @@ browserTest('?density=compact (for tests and debugging) turns it on and is saved
   t.after(() => context.close());
   await context.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); });
   await context.route('**/*', route => {
+    if (new URL(route.request().url()).pathname.startsWith('/assets/')) return fulfillAsset(route);
     const url = new URL(route.request().url());
     if (url.pathname === '/chat') return route.fulfill({ contentType: 'text/html', body: widget });
-    if (url.pathname === '/api/boot') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: 12, authed: false, lock: 'password', passwordSet: true, theme: 'ember', accounts: { on: false } }) });
+    if (url.pathname === '/api/boot') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: 12, authed: false, lock: 'password', passwordSet: true, theme: 'winter', accounts: { on: false } }) });
     return route.fulfill({ status: 404, body: '' });
   });
   const page = await context.newPage(), errors = [];
@@ -256,7 +259,7 @@ browserTest('nothing overflows sideways at 300px and 420px in Compact: the chat,
   }
 });
 
-browserTest('all 14 themes in Compact: nothing overflows or is cut off at 300px and 720px, and the message box stays inside the panel', async t => {
+browserTest('all three themes in Compact: nothing overflows or is cut off at 300px and 720px, and the message box stays inside the panel', async t => {
   for (const width of [300, 720]) {
     const f = await fixture(t, { width, density: 'compact' });
     await f.ask();
@@ -281,7 +284,7 @@ browserTest('all 14 themes in Compact: nothing overflows or is cut off at 300px 
   }
 });
 
-browserTest('Auto in Compact is just Ember or Paper: it lays out the same way', async t => {
+browserTest('retired Auto migrates to Winter in Compact and still fits', async t => {
   const f = await fixture(t, { width: 300, density: 'compact', theme: 'auto' });
   await f.ask();
   await f.frame.waitForTimeout(600);
@@ -307,17 +310,17 @@ browserTest('buttons never get smaller in Compact: the toolbar and header button
   }
 });
 
-browserTest('text contrast does not change in Compact (WCAG 4.5 or better where it is measurable): ember, paper, midnight and pond, plus glass and clear colours are untouched', async t => {
+browserTest('text contrast does not change in Compact (WCAG 4.5 or better where it is measurable): Winter, Galaxy and Clear colours are untouched', async t => {
   const a = await fixture(t, { width: 720 }), b = await fixture(t, { width: 720, density: 'compact' });
   for (const f of [a, b]) { await f.ask(); await f.frame.evaluate(CONTRAST); }
   const SEL = [['bot text', '.msg.bot .body p'], ['user text', '.msg.user .body'], ['link', '.msg.bot .body a'], ['meta', '.msg.bot .meta'], ['code', '.msg.bot pre code'], ['table head', '.msg.bot th'], ['table cell', '.msg.bot td'],
     ['quote', '.msg.bot blockquote'], ['heading', '.msg.bot .h'], ['message box', '#q'], ['header title', 'header .name']];
   const read = (f, theme) => f.frame.evaluate(([theme, sel]) => { return Object.fromEntries(sel.map(([k, s]) => [k, document.querySelector(s) ? window.__contrast(document.querySelector(s)) : null])); }, [theme, SEL]);
   const colors = (f, theme) => f.frame.evaluate(([theme, sel]) => { const out = {}; for (const [k, s] of sel) { const e = document.querySelector(s); if (e) { const c = getComputedStyle(e); out[k] = [c.color, c.backgroundColor, c.textShadow]; } } return out; }, [theme, SEL]);
-  for (const theme of ['ember', 'paper', 'midnight', 'pond', 'glass', 'clear']) {
+  for (const theme of ['winter', 'galaxy', 'clear']) {
     for (const f of [a, b]) { await f.frame.evaluate(n => { document.documentElement.dataset.theme = n; }, theme); await f.frame.waitForTimeout(450); } // colours ease between themes
     assert.deepEqual(await colors(b, theme), await colors(a, theme), `${theme}: colours are exactly the same`);
-    if (['glass', 'clear'].includes(theme)) continue; // over a see-through panel the page decides; the colours being identical is the point
+    if (['clear'].includes(theme)) continue; // over a see-through panel the page decides; the colours being identical is the point
     const [x, y] = [await read(a, theme), await read(b, theme)];
     for (const [k, v] of Object.entries(y)) {
       if (v == null) continue;

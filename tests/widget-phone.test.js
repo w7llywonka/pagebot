@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { before, after, test } from 'node:test';
+import { fulfillAsset } from './helpers/assets.mjs';
+
+const require = createRequire(import.meta.url);
+let chromium; try { ({ chromium } = require('playwright')); } catch {}
+const browserTest = chromium ? test : test.skip;
+const widget = await readFile(new URL('../public/widget.html', import.meta.url), 'utf8');
+const source = await readFile(new URL('../bookmarklet.js', import.meta.url), 'utf8');
+const ORIGIN = 'https://pagebot.example.test', KEY = 'pb_appearance_v1';
+let browser;
+before(async () => { if (chromium) browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] }); });
+after(async () => { await browser?.close(); });
+
+async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced = false, dpr = 1 } = {}) {
+  const context = await browser.newContext({ viewport: { width: Math.max(1000, width + 80), height: 900 }, deviceScaleFactor: dpr, reducedMotion: reduced ? 'reduce' : 'no-preference' });
+  context.setDefaultTimeout(6000);
+  const state = { errors: [], acts: [], requests: [], prefs: { theme, model: 'haiku', web: false, actions: true } };
+  t.after(async () => { await context.close(); assert.deepEqual(state.errors, []); });
+  await context.addInitScript(items => {
+    if (location.hostname === 'pagebot.example.test' && !localStorage.getItem('test-seeded')) {
+      localStorage.setItem('pb_token', 'test-session'); localStorage.setItem('test-seeded', '1');
+      for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value);
+    }
+    const real = window.fetch;
+    window.fetch = (url, options) => {
+      if (String(url) !== '/api/chat') return real(url, options);
+      const enc = new TextEncoder();
+      return Promise.resolve(new Response(new ReadableStream({ start(controller) {
+        window.__push = value => controller.enqueue(enc.encode(JSON.stringify(value) + '\n'));
+        window.__end = () => controller.close();
+        options.signal.addEventListener('abort', () => { try { controller.close(); } catch {} });
+      } }), { headers: { 'Content-Type': 'application/x-ndjson' } }));
+    };
+  }, store);
+  const host = '<!doctype html><html><head><title>Test page</title></head><body style="background:white"><h1>Sample form</h1><label for="name">Name</label><input id="name"><button id="go" onclick="window.clicks=(window.clicks||0)+1">Continue</button></body></html>';
+  await context.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url()), json = value => route.fulfill({ contentType: 'application/json', body: JSON.stringify(value) });
+    if (url.hostname === 'news.example.test') return route.fulfill({ contentType: 'text/html', body: host });
+    if (url.pathname.startsWith('/assets/')) return fulfillAsset(route);
+    if (url.pathname === '/widget') return route.fulfill({ contentType: 'text/html', body: widget });
+    state.requests.push(url.pathname);
+    if (url.pathname === '/api/boot') return json({ version: 15, authed: true, who: 'user', theme: state.prefs.theme, lockMinutes: 0, user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true }, prefs: state.prefs, models: [{ key: 'haiku', label: 'Haiku' }], limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 } });
+    if (url.pathname === '/api/prefs') { Object.assign(state.prefs, req.postDataJSON()); return json({ prefs: state.prefs, limits: { maxTokens: 2048 } }); }
+    if (url.pathname === '/api/chat/act') { state.acts.push(req.postDataJSON()); return json({ ok: true }); }
+    if (url.pathname === '/api/site-memory') return json({ memories: [] });
+    if (url.pathname === '/api/commands') return json({ commands: [] });
+    if (url.pathname === '/api/chats') return json({ chats: [], next: null });
+    if (url.pathname === '/api/ping') return json({ ok: true });
+    state.errors.push('Unexpected request: ' + url.pathname); return route.fulfill({ status: 404, body: '' });
+  });
+  const page = await context.newPage(); page.on('pageerror', e => state.errors.push(e.message));
+  async function mount(p = page) {
+    await p.goto('https://news.example.test/article');
+    await p.evaluate(source.replaceAll('__ORIGIN__', ORIGIN).replaceAll('__VERSION__', '15').replace(/\n\s*/g, ''));
+    const frame = await p.locator('#__pagebot').elementHandle().then(h => h.contentFrame());
+    await frame.locator('#q').waitFor({ state: 'visible' });
+    await p.evaluate(w => { const P = window.__pb; P.w = w; P.h = 780; P.place(1); }, width);
+    return frame;
+  }
+  const frame = await mount();
+  const settings = async (f = frame) => { await f.locator('#setBtn').click(); if (await f.locator('#tab-appearance').isVisible()) await f.locator('#tab-appearance').click(); };
+  const saved = (f = frame) => f.evaluate(k => JSON.parse(localStorage.getItem(k)), KEY);
+  const push = value => frame.evaluate(v => window.__push(v), value);
+  const act = async event => {
+    await push({ t: 'act', wait: 20000, ...event });
+    const until = Date.now() + 6000;
+    while (!state.acts.some(x => x.id === event.id)) { if (Date.now() > until) throw new Error('Action did not finish: ' + event.id); await new Promise(r => setTimeout(r, 15)); }
+    return state.acts.find(x => x.id === event.id);
+  };
+  const start = async () => { await frame.locator('#q').fill('Help with the form'); await frame.locator('#sendBtn').click(); await frame.waitForFunction(() => !!window.__push); };
+  return { context, page, frame, state, settings, saved, push, act, start, mount };
+}
+
+for (const width of [300, 390, 720]) browserTest(`phone appearance fits ${width}px with large type and fully colors each theme`, async t => {
+  const f = await fixture(t, { width, reduced: true }); await f.settings();
+  const colors = [];
+  for (const theme of ['winter', 'galaxy']) {
+    await f.frame.locator(`.sw[data-t=${theme}]`).click();
+    await f.frame.locator('#textSize').selectOption('18');
+    await f.frame.evaluate(async () => { await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {}))); });
+    const actual = await f.frame.evaluate(() => {
+      const q = s => getComputedStyle(document.querySelector(s));
+      const pane = document.querySelector('#sbody');
+      return { theme: document.documentElement.dataset.theme, header: q('header').backgroundColor, button: q('#sendBtn').backgroundColor, settings: q('#sheet').backgroundColor, card: q('#companionRow').backgroundColor, blur: getComputedStyle(document.querySelector('#asciiWall')).filter, overflow: pane.scrollWidth - pane.clientWidth };
+    });
+    assert.equal(actual.theme, theme); assert.ok(actual.overflow <= 1, JSON.stringify(actual)); assert.equal(actual.blur, 'blur(0px)'); colors.push(actual);
+  }
+  for (const key of ['header', 'button', 'settings', 'card']) assert.notEqual(colors[0][key], colors[1][key], key + ' follows theme');
+  assert.deepEqual(await f.frame.locator('.sw .nm').allTextContents(), ['Clear', 'Winter', 'Galaxy']);
+});
+
+browserTest('wallpaper, font, size, accent, surfaces and cursor preferences survive a fresh frame', async t => {
+  const f = await fixture(t); await f.settings();
+  await f.frame.locator('.sw[data-t=galaxy]').click();
+  await f.frame.locator('#wallpaperPreset').selectOption('nebula');
+  await f.frame.locator('#fontChoice').selectOption('humanist'); await f.frame.locator('#textSize').selectOption('18');
+  for (const [id, value] of [['wallpaperDim', '57'], ['wallpaperBlur', '9'], ['surfaceTransparency', '12'], ['accentColor', '#ffe066']]) await f.frame.locator('#' + id).evaluate((e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, value);
+  await f.frame.locator('#cursorStyle').selectOption('pointer'); await f.frame.locator('#cursorSpeed').selectOption('gentle');
+  const before = await f.saved(); const frame = await f.mount();
+  assert.deepEqual(await f.saved(frame), before);
+  assert.equal(await frame.evaluate(() => document.documentElement.dataset.theme), 'galaxy');
+  const look = await frame.evaluate(() => { const s = getComputedStyle(document.documentElement); return { font: s.getPropertyValue('--font'), blur: s.getPropertyValue('--wall-blur'), accent: s.getPropertyValue('--accent'), wallpaper: s.getPropertyValue('--custom-wall'), scale: +s.getPropertyValue('--text-scale') }; });
+  assert.match(look.font, /Verdana/); assert.equal(look.blur, '9px'); assert.equal(look.accent, '#ffe066'); assert.equal(await frame.locator('#asciiWall').getAttribute('data-art'), 'nebula'); assert.ok(look.scale > 1.28);
+});
+
+browserTest('custom wallpaper is decoded, bounded and saved locally; removing it restores the theme', async t => {
+  const f = await fixture(t); await f.settings();
+  const encoded = await f.frame.evaluate(() => { const c=document.createElement('canvas'); c.width=c.height=24; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,24,12); return c.toDataURL('image/png').split(',')[1]; });
+  await f.frame.locator('#wallpaperFile').setInputFiles({name:'custom.png',mimeType:'image/png',buffer:Buffer.from(encoded,'base64')});
+  await f.frame.locator('#wallpaperStatus').filter({ hasText: 'Your ASCII wallpaper is saved' }).waitFor();
+  const before = await f.saved(); assert.equal(before.wallpaper, 'custom'); assert.equal(before.art.cols,96); assert.ok(before.art.lines.length > 0); assert.match(before.art.lines.join(''),/^[ .:\-=+*#%@]+$/);
+  assert.ok(!f.state.requests.some(p => /wallpaper|upload/.test(p)), 'picture never leaves the browser');
+  const frame = await f.mount(); assert.deepEqual((await f.saved(frame)).art, before.art); await f.settings(frame);
+  await frame.locator('#wallpaperRemove').click(); assert.equal((await f.saved(frame)).art, null); assert.equal((await f.saved(frame)).wallpaper, 'theme');
+});
+
+browserTest('invalid uploads, damaged preferences and unavailable storage leave a usable interface', async t => {
+  const f = await fixture(t, { store: { [KEY]: '{broken' } }); await f.settings();
+  await f.frame.locator('#wallpaperFile').setInputFiles({ name: 'unsafe.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+  assert.match(await f.frame.locator('#wallpaperStatus').innerText(), /JPEG, PNG or WebP/);
+  await f.frame.locator('#wallpaperFile').setInputFiles({ name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
+  await f.frame.locator('#wallpaperStatus').filter({ hasText: 'Couldn’t open' }).waitFor();
+  await f.frame.evaluate(k => { const original = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === k) throw new DOMException('Full', 'QuotaExceededError'); return original.call(this, key, value); }; }, KEY);
+  await f.frame.locator('#fontChoice').selectOption('serif');
+  assert.match(await f.frame.locator('#wallpaperStatus').innerText(), /Couldn’t save/);
+  assert.match(await f.frame.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--font')), /Inter/);
+  assert.equal(await f.frame.locator('#q').count(), 1);
+});
+
+browserTest('reset restores appearance and companions while preserving session and conversation', async t => {
+  const f = await fixture(t, { store: { pb_companion: 'frog', pb_roam: 'off', pb_mini: 'pill', pb_density: 'compact', pb_motion: 'less' } });
+  await f.start(); await f.push({ t: 'd', v: 'Keep this conversation.' }); await f.push({ t: 'done', conversationId: 3, model: 'haiku', usage: { in: 2, out: 3 }, stop: 'end_turn' });
+  await f.frame.locator('.msg.bot .meta').waitFor(); await f.settings();
+  await f.frame.locator('#fontChoice').selectOption('serif'); await f.frame.locator('#cursorTog').click();
+  await f.frame.locator('#appearanceReset').click();
+  const a = await f.saved(); assert.equal(a.font, 'inter'); assert.equal(a.blur, 0); assert.equal(a.cursor, true); assert.equal(a.art, null);
+  assert.equal(await f.frame.evaluate(() => localStorage.getItem('pb_token')), 'test-session'); assert.equal(await f.frame.evaluate(() => localStorage.getItem('pb_companion')), null);
+  await f.frame.locator('#shDone').click(); assert.match(await f.frame.locator('.msg.bot').innerText(), /Keep this conversation/);
+});
+
+browserTest('cursor tracks live typing, approved clicks and form edits, then stops on completion or minimize', async t => {
+  const f = await fixture(t, { reduced: true }); await f.start();
+  await f.push({ t: 'd', v: 'Reading your form…' });
+  await f.frame.locator('#botCursor.active[data-action=type]').waitFor();
+  assert.equal(await f.frame.locator('#botCursor').evaluate(e => getComputedStyle(e).transitionProperty), 'none');
+  assert.equal(await f.frame.locator('#botCursor').evaluate(e => getComputedStyle(e).pointerEvents), 'none');
+  const read = await f.act({ id: 'read', name: 'read_page', input: {}, ask: false });
+  const name = /textbox "Name" \[(ref_\d+)\]/.exec(read.result.text)[1], go = /button "Continue" \[(ref_\d+)\]/.exec(read.result.text)[1];
+  await f.push({ t: 'act', id: 'fill', name: 'form_input', input: { target: { ref: name }, value: 'Reader' }, ask: true, wait: 20000 });
+  await f.frame.locator('.acard').waitFor(); assert.equal(await f.page.locator('#name').inputValue(), '');
+  await f.frame.getByRole('button', { name: 'Allow', exact: true }).click();
+  await f.page.waitForFunction(() => document.querySelector('#name').value === 'Reader');
+  await f.frame.locator('#botCursor.active[data-action=type]').waitFor();
+  await f.push({ t: 'act', id: 'click', name: 'left_click', input: { target: { ref: go } }, ask: true, wait: 20000 });
+  await f.frame.locator('.acard').waitFor(); assert.equal(await f.page.evaluate(() => window.clicks || 0), 0);
+  await f.frame.getByRole('button', { name: 'Allow', exact: true }).click();
+  await f.page.waitForFunction(() => window.clicks === 1); await f.frame.locator('#botCursor.active[data-action=click]').waitFor();
+  await f.frame.locator('#minBtn').click(); assert.equal(await f.frame.locator('#botCursor.active').count(), 0);
+  assert.equal(await f.frame.locator('#pet').isVisible(), true); await f.frame.locator('#pet').click();
+  await f.push({ t: 'd', v: ' Finished.' }); await f.push({ t: 'done', conversationId: 5, model: 'haiku', usage: { in: 2, out: 3 }, stop: 'end_turn' });
+  await f.frame.locator('.msg.bot .meta').waitFor(); assert.equal(await f.frame.locator('#botCursor.active').count(), 0);
+});
+
+browserTest('disabling the cursor persists and no cursor appears during subsequent real output', async t => {
+  const f = await fixture(t); await f.settings(); await f.frame.locator('#cursorTog').click();
+  assert.equal(await f.frame.locator('#cursorStyle').isDisabled(), true); await f.frame.locator('#shDone').click();
+  await f.start(); await f.push({ t: 'd', v: 'No animated cursor.' });
+  await f.frame.waitForTimeout(100); assert.equal(await f.frame.locator('#botCursor.active').count(), 0); assert.equal((await f.saved()).cursor, false);
+});
+
+browserTest('ASCII reference art reacts to the pointer, can be disabled, and stops when minimized', async t => {
+  const f = await fixture(t);
+  await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.art === 'winter');
+  const hash = () => f.frame.locator('#asciiWall').evaluate(c => { const a = c.getContext('2d').getImageData(50, 100, 100, 100).data; let n = 0; for (let i = 0; i < a.length; i++) n = (n + a[i]) >>> 0; return n; });
+  const before = await hash();
+  await f.frame.evaluate(() => document.dispatchEvent(new PointerEvent('pointermove', { clientX: 90, clientY: 140, bubbles: true })));
+  await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.reacting === 'true');
+  assert.notEqual(await hash(), before, 'the visible glyph pixels change near the pointer');
+  await f.frame.locator('#minBtn').click();
+  assert.equal(await f.frame.locator('#asciiWall').getAttribute('data-reacting'), 'false');
+  await f.frame.locator('#pet').click(); await f.settings(); await f.frame.locator('#wallpaperReact').click();
+  assert.equal((await f.saved()).reactive, false); await f.frame.locator('#shDone').click();
+  await f.frame.evaluate(() => document.dispatchEvent(new PointerEvent('pointermove', { clientX: 100, clientY: 150, bubbles: true })));
+  await f.frame.waitForTimeout(50); assert.equal(await f.frame.locator('#asciiWall').getAttribute('data-reacting'), 'false');
+});
+
+browserTest('reduced motion keeps the ASCII art still, and wallpaper preferences follow other open panels', async t => {
+  const f = await fixture(t, { reduced: true });
+  await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.art === 'winter');
+  await f.frame.evaluate(() => document.dispatchEvent(new PointerEvent('pointermove', { clientX: 100, clientY: 150, bubbles: true })));
+  await f.frame.waitForTimeout(50); assert.equal(await f.frame.locator('#asciiWall').getAttribute('data-reacting'), 'false');
+  const second = await f.context.newPage(), frame = await f.mount(second);
+  await f.settings(); await f.frame.locator('#wallpaperPreset').selectOption('nebula');
+  await frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.art === 'nebula');
+  assert.equal((await f.saved(frame)).wallpaper, 'nebula');
+});
+
+browserTest('large high-density panels bound ASCII backing-store memory', async t => {
+  const f = await fixture(t, { width: 1800, dpr: 3 });
+  await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.art === 'winter');
+  const pixels = await f.frame.locator('#asciiWall').evaluate(c => c.width * c.height);
+  assert.ok(pixels <= 2010000, `ASCII backing store is bounded: ${pixels}`);
+});
+
+browserTest('Clear keeps its transparent background while the picker still previews the ASCII themes', async t => {
+  const f = await fixture(t, { theme: 'clear' }); await f.settings();
+  assert.equal(await f.frame.locator('#wallpaper').isVisible(), false);
+  await f.frame.waitForFunction(() => {
+    const c = document.querySelector('.sw[data-t=winter] canvas');
+    return c.width > 1 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0);
+  });
+});
