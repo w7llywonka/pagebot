@@ -126,13 +126,12 @@ for (const width of [300, 390, 720]) browserTest(`phone appearance fits ${width}
   assert.deepEqual(await f.frame.locator('.sw .nm').allTextContents(), ['Clear', 'Winter', 'Galaxy', 'Cat']);
 });
 
-browserTest('wallpaper, font, size, accent, surfaces and cursor preferences survive a fresh frame', async t => {
+browserTest('wallpaper, font, size, accent and surface preferences survive a fresh frame', async t => {
   const f = await fixture(t); await f.settings();
   await f.frame.locator('.sw[data-t=galaxy]').click();
   await f.frame.locator('#wallpaperPreset').selectOption('nebula');
   await f.frame.locator('#fontChoice').selectOption('humanist'); await f.frame.locator('#textSize').selectOption('18');
   for (const [id, value] of [['wallpaperDim', '57'], ['wallpaperBlur', '9'], ['surfaceTransparency', '12'], ['accentColor', '#ffe066']]) await f.frame.locator('#' + id).evaluate((e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, value);
-  await f.frame.locator('#cursorStyle').selectOption('pointer'); await f.frame.locator('#cursorSpeed').selectOption('gentle');
   const before = await f.saved(); const frame = await f.mount();
   assert.deepEqual(await f.saved(frame), before);
   assert.equal(await frame.evaluate(() => document.documentElement.dataset.theme), 'galaxy');
@@ -171,41 +170,71 @@ browserTest('reset restores appearance and companions while preserving session a
   const f = await fixture(t, { store: { pb_companion: 'frog', pb_roam: 'off', pb_mini: 'pill', pb_density: 'compact', pb_motion: 'less' } });
   await f.start(); await f.push({ t: 'd', v: 'Keep this conversation.' }); await f.push({ t: 'done', conversationId: 3, model: 'haiku', usage: { in: 2, out: 3 }, stop: 'end_turn' });
   await f.frame.locator('.msg.bot .meta').waitFor(); await f.settings();
-  await f.frame.locator('#fontChoice').selectOption('serif'); await f.frame.locator('#cursorTog').click();
+  await f.frame.locator('#fontChoice').selectOption('serif'); await f.frame.locator('#artDetail').selectOption('ultra');
   await f.frame.locator('#appearanceReset').click();
-  const a = await f.saved(); assert.equal(a.font, 'inter'); assert.equal(a.blur, 0); assert.equal(a.cursor, true); assert.equal(a.image, null);
+  const a = await f.saved(); assert.equal(a.font, 'inter'); assert.equal(a.blur, 0); assert.equal(a.detail, 'fine'); assert.equal('cursor' in a, false); assert.equal(a.image, null);
   assert.equal(await f.frame.evaluate(() => localStorage.getItem('pb_token')), 'test-session'); assert.equal(await f.frame.evaluate(() => localStorage.getItem('pb_companion')), null);
   await f.frame.locator('#shDone').click(); assert.match(await f.frame.locator('.msg.bot').innerText(), /Keep this conversation/);
 });
 
-browserTest('cursor tracks live typing, approved clicks and form edits, then stops on completion or minimize', async t => {
+browserTest('approved page edits, clicks and streaming still work without an action-cursor overlay', async t => {
   const f = await fixture(t, { reduced: true }); await f.start();
   await f.push({ t: 'd', v: 'Reading your form…' });
-  await f.frame.locator('#botCursor.active[data-action=type]').waitFor();
-  assert.equal(await f.frame.locator('#botCursor').evaluate(e => getComputedStyle(e).transitionProperty), 'none');
-  assert.equal(await f.frame.locator('#botCursor').evaluate(e => getComputedStyle(e).pointerEvents), 'none');
+  await f.frame.locator('.msg.bot').filter({hasText:'Reading your form'}).waitFor();
+  assert.equal(await f.frame.locator('#botCursor').count(),0);
   const read = await f.act({ id: 'read', name: 'read_page', input: {}, ask: false });
   const name = /textbox "Name" \[(ref_\d+)\]/.exec(read.result.text)[1], go = /button "Continue" \[(ref_\d+)\]/.exec(read.result.text)[1];
   await f.push({ t: 'act', id: 'fill', name: 'form_input', input: { target: { ref: name }, value: 'Reader' }, ask: true, wait: 20000 });
   await f.frame.locator('.acard').waitFor(); assert.equal(await f.page.locator('#name').inputValue(), '');
   await f.frame.getByRole('button', { name: 'Allow', exact: true }).click();
   await f.page.waitForFunction(() => document.querySelector('#name').value === 'Reader');
-  await f.frame.locator('#botCursor.active[data-action=type]').waitFor();
+  assert.equal(await f.frame.locator('#botCursor').count(),0);
   await f.push({ t: 'act', id: 'click', name: 'left_click', input: { target: { ref: go } }, ask: true, wait: 20000 });
   await f.frame.locator('.acard').waitFor(); assert.equal(await f.page.evaluate(() => window.clicks || 0), 0);
   await f.frame.getByRole('button', { name: 'Allow', exact: true }).click();
-  await f.page.waitForFunction(() => window.clicks === 1); await f.frame.locator('#botCursor.active[data-action=click]').waitFor();
-  await f.frame.locator('#minBtn').click(); assert.equal(await f.frame.locator('#botCursor.active').count(), 0);
+  await f.page.waitForFunction(() => window.clicks === 1); assert.equal(await f.frame.locator('#botCursor').count(), 0);
+  await f.frame.locator('#minBtn').click(); assert.equal(await f.frame.locator('#botCursor').count(), 0);
   assert.equal(await f.frame.locator('#pet').isVisible(), true); await f.frame.locator('#pet').click();
   await f.push({ t: 'd', v: ' Finished.' }); await f.push({ t: 'done', conversationId: 5, model: 'haiku', usage: { in: 2, out: 3 }, stop: 'end_turn' });
-  await f.frame.locator('.msg.bot .meta').waitFor(); assert.equal(await f.frame.locator('#botCursor.active').count(), 0);
+  await f.frame.locator('.msg.bot .meta').waitFor(); assert.equal(await f.frame.locator('#botCursor').count(), 0);
 });
 
-browserTest('disabling the cursor persists and no cursor appears during subsequent real output', async t => {
-  const f = await fixture(t); await f.settings(); await f.frame.locator('#cursorTog').click();
-  assert.equal(await f.frame.locator('#cursorStyle').isDisabled(), true); await f.frame.locator('#shDone').click();
+browserTest('legacy cursor preferences cannot restore the removed overlay or its settings', async t => {
+  const f = await fixture(t,{store:{[KEY]:JSON.stringify({cursor:true,cursorStyle:'glove',cursorSpeed:'gentle',font:'serif',reactive:true})}}); await f.settings();
+  assert.equal(await f.frame.locator('#cursorTog,#cursorStyle,#cursorSpeed,#botCursor').count(),0);
+  assert.equal(await f.frame.locator('#fontChoice').inputValue(),'serif');
+  await f.frame.locator('#fontChoice').selectOption('humanist');
+  const saved = await f.saved();for(const key of ['cursor','cursorStyle','cursorSpeed'])assert.equal(key in saved,false);
+  assert.equal(saved.reactive,true);await f.frame.locator('#shDone').click();
   await f.start(); await f.push({ t: 'd', v: 'No animated cursor.' });
-  await f.frame.waitForTimeout(100); assert.equal(await f.frame.locator('#botCursor.active').count(), 0); assert.equal((await f.saved()).cursor, false);
+  await f.frame.waitForTimeout(100); assert.equal(await f.frame.locator('#botCursor').count(), 0);
+});
+
+browserTest('floating conversations visibly retain the wallpaper while message and input text have solid backings', async t => {
+  const f = await fixture(t,{reduced:true});await f.start();
+  await f.push({t:'d',v:'The artwork stays visible around this message.'});
+  await f.push({t:'done',conversationId:9,model:'haiku',usage:{in:2,out:8},stop:'end_turn'});
+  await f.frame.locator('.msg.bot .meta').waitFor();
+  await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.ready === 'true');
+  const bounds = await f.frame.evaluate(() => {
+    const c=document.createElement('canvas');c.width=c.height=1;const g=c.getContext('2d');
+    const alpha = e => {g.clearRect(0,0,1,1);g.fillStyle=getComputedStyle(e).backgroundColor;g.fillRect(0,0,1,1);return g.getImageData(0,0,1,1).data[3]/255;};
+    return {log:alpha(document.querySelector('#log')),composer:alpha(document.querySelector('#composer')),bot:alpha(document.querySelector('.msg.bot')),user:alpha(document.querySelector('.msg.user')),input:alpha(document.querySelector('.box')),top:Math.ceil(document.querySelector('.msg.bot').getBoundingClientRect().bottom+16),bottom:Math.floor(document.querySelector('#composer').getBoundingClientRect().top-16)};
+  });
+  assert.equal(bounds.log,0);assert.equal(bounds.composer,0);for(const key of ['bot','user','input'])assert.ok(bounds[key]>=.88,key);
+  assert.ok(bounds.bottom-bounds.top>50,'there is a visible conversation gap');
+  const normal=await f.frame.locator('body').screenshot();
+  if(process.env.PAGEBOT_CAPTURE_PREVIEWS==='1') await f.frame.locator('body').screenshot({path:new URL('../docs/previews/floating-chat.png',import.meta.url).pathname});
+  await f.frame.evaluate(() => document.querySelector('#wallpaper').style.visibility='hidden');
+  const plain=await f.frame.locator('body').screenshot();
+  await f.frame.evaluate(() => document.querySelector('#wallpaper').style.removeProperty('visibility'));
+  const visible=await f.frame.evaluate(async ({normal,plain,top,bottom}) => {
+    const pixels=async bytes => {const image=await createImageBitmap(new Blob([new Uint8Array(bytes)],{type:'image/png'}));const c=document.createElement('canvas');c.width=image.width;c.height=image.height;const g=c.getContext('2d');g.drawImage(image,0,0);return {data:g.getImageData(0,0,c.width,c.height).data,width:c.width};};
+    const a=await pixels(normal),b=await pixels(plain);let changed=0,total=0;
+    for(let y=top;y<bottom;y++)for(let x=20;x<a.width-20;x++){const i=(y*a.width+x)*4;total++;if(Math.abs(a.data[i]-b.data[i])+Math.abs(a.data[i+1]-b.data[i+1])+Math.abs(a.data[i+2]-b.data[i+2])>24)changed++;}
+    return changed/total;
+  },{normal:Array.from(normal),plain:Array.from(plain),top:bounds.top,bottom:bounds.bottom});
+  assert.ok(visible>.15,'the wallpaper visibly changes the gap pixels: '+visible);
 });
 
 browserTest('fine ASCII reacts to the pointer and clicks, settles while idle, and pauses when minimized', async t => {
@@ -243,7 +272,7 @@ browserTest('unrecoverable legacy uploads fall back to the reference scene witho
   const f = await fixture(t, {store: {[KEY]: JSON.stringify(old)}}); await f.settings();
   assert.equal(await f.frame.locator('#wallpaperPreset').inputValue(), 'theme');
   assert.equal(await f.frame.locator('#fontChoice').inputValue(), 'serif');
-  assert.equal(await f.frame.locator('#cursorTog').getAttribute('aria-checked'), 'false');
+  assert.equal(await f.frame.locator('#cursorTog').count(), 0);
   await f.frame.locator('#wallpaperPreset').selectOption('winter');
   assert.equal((await f.saved()).image, null); assert.equal('art' in await f.saved(), false);
 });
@@ -388,7 +417,7 @@ browserTest('high-density wide ASCII scenes stay within the backing-store and ch
   assert.ok(result.pixels <= 2000000,JSON.stringify(result)); assert.ok(result.cols <= 280,JSON.stringify(result));
 });
 
-browserTest('Galaxy moves autonomously and pointer, click and action-cursor input cannot alter its rendering', async t => {
+browserTest('Galaxy moves autonomously and pointer or programmatic click input cannot alter its rendering', async t => {
   const f=await motionFixture(t,'galaxy',{copies:2});
   assert.equal(await f.hash(0),await f.hash(1));const before=await f.hash();
   await f.page.evaluate(() => {

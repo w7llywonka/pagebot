@@ -19,7 +19,7 @@ const PUB = path.join(__dirname, 'public');
 const PORT = process.env.PORT || 3000;
 // pagebot's version. It's written into the bookmark people drag from the homepage, so raise it by one to release an
 // update: panels opened from an older bookmark then send people to the homepage to drag the new one.
-const VERSION = 19; // 19: independent Galaxy drift and falling ASCII snow that melts near the cursor; 18: detailed ASCII scenes, reference-cat characters and reversible full-page view; 17: quieter phone interface; 15: appearance settings and action cursor; 14: complete page paragraphs; 13: minimized pets; 12: browser page tools; 11: viewport-relative size; 10: stricter page-action checks.
+const VERSION = 20; // 20: remove the action-cursor overlay and keep artwork visible in floating conversations; 19: Galaxy drift and cursor-melting ASCII snow; 18: detailed ASCII scenes, reference-cat characters and full-page view; 17: quieter phone interface; 15: appearance settings; 14: complete page paragraphs; 13: minimized pets; 12: browser page tools; 11: viewport-relative size; 10: stricter page-action checks.
 // Claude's web search tool versions differ per model.
 const MODELS = {
   haiku: { id: process.env.HAIKU_MODEL || process.env.MODEL || 'claude-haiku-5-5', label: 'Haiku 5.5', search: 'web_search_20250305' },

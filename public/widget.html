@@ -1575,6 +1575,11 @@ header{background:var(--panel);border:0;box-shadow:none;gap:2px;padding-inline:2
 .ib{border-radius:8px;width:44px;height:44px;flex-shrink:0}.ib:hover{background:var(--tint)}
 #log{gap:18px;padding:22px var(--gut)}
 #log:not(:has(>.empty)){background:color-mix(in srgb,var(--bg) 96%,transparent)}
+/* Floating views show the scene between solid message surfaces, including below the welcome. */
+:root:not([data-theme=clear]) body:not(.standalone):not(.expanded) #wallpaper::after{background:linear-gradient(to bottom,color-mix(in srgb,var(--bg) 16%,transparent),color-mix(in srgb,var(--bg) 45%,transparent) 55%,color-mix(in srgb,var(--bg) 60%,transparent))}
+:root:not([data-theme=clear]) body:not(.standalone):not(.expanded) :is(#log,#composer){background:transparent}
+:root:not([data-theme=clear]) body:not(.standalone):not(.expanded) .empty{position:relative;isolation:isolate}
+:root:not([data-theme=clear]) body:not(.standalone):not(.expanded) .empty::before{content:"";position:absolute;inset:-14px -8px;z-index:-1;pointer-events:none;border-radius:16px;background:color-mix(in srgb,var(--bg) 97%,transparent)}
 .empty{max-width:600px;padding:24px 0 0;margin:auto auto 0;border-radius:0;background:transparent;box-shadow:none;text-align:left}
 .hello{gap:12px;align-items:center;margin:0}
 .empty b{font-size:calc(clamp(25px,4vw,31px) * var(--text-scale));font-weight:550;letter-spacing:-1px;line-height:1.15}
@@ -1634,11 +1639,6 @@ header{background:var(--panel);border:0;box-shadow:none;gap:2px;padding-inline:2
 #companionSeg{gap:8px}.companion-choice{border-radius:8px;padding:10px 2px;font-size:12px}
 #petSay{border-radius:18px 18px 7px 18px;background:var(--panel);border-color:var(--edge);box-shadow:0 5px 20px rgb(0 0 0 / .2)}
 #petLock{background:var(--panel);border-radius:50%;padding:4px;right:2px;top:19px}
-#botCursor{position:fixed;left:0;top:0;width:32px;height:38px;z-index:50;pointer-events:none;opacity:0;transform:translate(-60px,-60px);transition:transform .18s cubic-bezier(.2,.8,.2,1),opacity .12s;filter:drop-shadow(0 2px 2px rgb(0 0 0 / .4));color:var(--accent)}
-#botCursor.active{opacity:1}#botCursor svg{display:block;width:32px;height:38px;overflow:visible}#botCursor .cursor-hand{transform-origin:9px 6px}
-#botCursor[data-action=click] .cursor-hand{animation:cursorClick .26s ease-out}#botCursor[data-action=type] .cursor-hand{animation:cursorType .4s ease-in-out infinite alternate}
-#botCursor .cursor-ring{fill:none;stroke:var(--accent);stroke-width:2;opacity:0;transform-origin:9px 6px}#botCursor[data-action=click] .cursor-ring{animation:cursorRing .35s ease-out}
-#botCursor span{position:absolute;top:31px;left:9px;padding:2px 7px;border-radius:7px;background:var(--panel);color:var(--text);border:1px solid var(--edge);font:600 10px/1.5 var(--font);white-space:nowrap}
 a,.link,.cite,.src a{color:var(--text-accent,var(--accent))}
 :focus-visible{outline-color:var(--text-accent,var(--accent))}
 :root.dense{--base-size:13px}
@@ -1646,8 +1646,8 @@ a,.link,.cite,.src a{color:var(--text-accent,var(--accent))}
 #sheet .appearance-reset{flex-wrap:wrap}#appearanceReset{white-space:nowrap;flex-shrink:0;min-height:34px}
 :root.calm body.tt,:root.calm body.tt *{transition-duration:.01ms!important}
 @media(prefers-reduced-motion:reduce){:root:not(.motion-full) body.tt,:root:not(.motion-full) body.tt *{transition-duration:.01ms!important}}
-body.min #botCursor,body.min #wallpaper{display:none!important}
-@keyframes phoneMessage{from{opacity:0;transform:translateY(5px)}}@keyframes cursorClick{50%{transform:scale(.85) rotate(-8deg)}}@keyframes cursorType{to{transform:translateY(3px) rotate(5deg)}}@keyframes cursorRing{from{opacity:.9;transform:scale(.5)}to{opacity:0;transform:scale(2.3)}}
+body.min #wallpaper{display:none!important}
+@keyframes phoneMessage{from{opacity:0;transform:translateY(5px)}}
 @media(min-width:620px){header .ib.words{height:44px;border-radius:8px;background:transparent}#composer{padding-inline:20px}.empty{margin-bottom:18px}.starters{display:flex;flex-direction:row;flex-wrap:wrap;gap:8px;border:0}.starters button{padding:10px 14px;border:1px solid var(--line);border-radius:8px}.starters button:hover{padding:10px 14px;border:1px solid var(--edge)}}
 @media(max-width:559.98px){#sheet .sw .pv{height:88px}.hello{align-items:flex-start}.hello .buddy{order:2;margin-left:auto}.empty b{font-size:calc(27px * var(--text-scale))}}
 @media(max-width:360px){header{padding-inline:12px 4px}.ib{width:44px}.title{font-size:14px}#log{padding-inline:18px}#composer{padding-inline:12px}.hello .buddy{display:none}#sheet .sw .ds{display:none}.companion-choice{font-size:11px}}
@@ -1661,14 +1661,11 @@ body.expanded .grip{display:none}#expandBtn[aria-pressed=true]{background:var(--
   :root:not([data-theme=clear]):not([data-wallpaper=none]) body.expanded:not(.min) .empty{margin:auto 0;max-width:600px}
 }
 @media(max-height:600px){.empty{margin:auto;padding-top:10px}.empty b{font-size:calc(23px * var(--text-scale))}.empty p{margin-top:8px}.starters{margin-top:10px}.starters button{padding-block:8px}#log{padding-block:12px}}
-:root.calm #botCursor{transition:none;transition-property:none!important}:root.calm #botCursor *{animation:none!important}
-@media(prefers-reduced-motion:reduce){:root:not(.motion-full) #botCursor{transition:none;transition-property:none!important}:root:not(.motion-full) #botCursor *{animation:none!important}}
 
 </style>
 </head>
 <body class="booting" tabindex="-1">
 <div id="wallpaper" aria-hidden="true"><canvas id="asciiWall"></canvas></div>
-<div id="botCursor" aria-hidden="true"><svg viewBox="0 0 36 40"><circle class="cursor-ring" cx="11" cy="7" r="9"/><path class="cursor-hand" d="M10 21V6a3 3 0 0 1 6 0v11-3a3 3 0 0 1 6 0v3-1a3 3 0 0 1 6 0v8c0 7-4 11-10 11-5 0-8-3-10-7l-4-6c-2-4 2-6 4-3l2 2Z" fill="currentColor" stroke="#142535" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Pagebot</span></div>
 
 <div id="boot" aria-hidden="true">
   <div class="bg"></div>
@@ -1837,11 +1834,6 @@ body.expanded .grip{display:none}#expandBtn[aria-pressed=true]{background:var(--
             <div class="field"><label for="fontChoice">Font</label><select id="fontChoice"><option value="inter">Inter · clean</option><option value="rounded">Rounded · soft</option><option value="humanist">Humanist · open</option><option value="serif">Serif · bookish</option></select></div>
             <div class="field"><label for="textSize">Text size</label><select id="textSize"><option value="13">Small</option><option value="14">Default</option><option value="16">Large</option><option value="18">Extra large</option></select></div>
             <div class="field"><label for="accentColor">Accent color</label><div class="appearance-inline"><input id="accentColor" type="color"><button class="ghost" id="accentReset" type="button">Use theme color</button></div><small>Button text adjusts automatically for contrast.</small></div>
-          </div></section>
-          <section class="sec"><h3>Pagebot’s cursor</h3><div class="card">
-            <div class="row"><div class="rt"><b class="rl" id="cursorLbl">Show action cursor</b><span class="rh">Follow Pagebot’s live steps, clicks and typing. Your own pointer stays free.</span></div><div class="rc"><button class="tg" id="cursorTog" type="button" role="switch" aria-checked="true" aria-labelledby="cursorLbl"></button></div></div>
-            <div class="row s"><div class="rt"><label class="rl" for="cursorStyle">Cursor style</label></div><div class="rc"><select id="cursorStyle"><option value="glove">Cartoon glove</option><option value="pointer">Soft pointer</option></select></div></div>
-            <div class="row s"><div class="rt"><label class="rl" for="cursorSpeed">Cursor movement</label><span class="rh">Reduced motion is always respected.</span></div><div class="rc"><select id="cursorSpeed"><option value="quick">Quick</option><option value="gentle">Gentle</option></select></div></div>
           </div></section>
           <section class="sec" id="catThemeSec" hidden><h3>Your curious shadow</h3><div class="card">
             <div class="row"><div class="rt"><b class="rl" id="catVisibleLbl">Show the cat</b><span class="rh">A wide-eyed black cat that keeps you company without catching your clicks.</span></div><div class="rc"><button class="tg" id="catVisible" type="button" role="switch" aria-checked="true" aria-labelledby="catVisibleLbl"></button></div></div>
@@ -2233,7 +2225,7 @@ const fromHost = e => {
   if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); }
   else if (d.type === 'restore') { setMin(false); claim(); }
   else if (d.type === 'open') { catHidden = false; catHostSig = ''; syncCatTheme(); asciiWallpaper?.refresh(); petHostVisible(true); claim(); if (opening) opening = false; else refreshOnOpen(); if (histOpen) loadHist(); } // history left open while the panel was hidden gets fresh
-  else if (d.type === 'hidden') { catHidden = true; syncCatTheme(); asciiWallpaper?.pause(); appCursor.hide(); opening = false; petHostVisible(false); release(); }
+  else if (d.type === 'hidden') { catHidden = true; syncCatTheme(); asciiWallpaper?.pause(); opening = false; petHostVisible(false); release(); }
   else if (d.type === 'sel') setSel(String(d.text || ''));
 };
 addEventListener('message', fromHost);
@@ -2311,7 +2303,7 @@ syncClear(); // the theme painted on the first frame may already be glass or cle
 
 // ---- browser-local appearance: bounded values, one versioned record, no account or chat data ----
 const APPEARANCE_KEY = 'pb_appearance_v1';
-const APPEARANCE_DEFAULTS = { wallpaper: 'theme', image: null, dim: 12, blur: 0, detail: 'fine', ambient: true, reactive: true, power: 55, transparency: 3, font: 'inter', size: 14, accent: '', cursor: true, cursorStyle: 'glove', cursorSpeed: 'quick', catVisible: true, catFollow: true, catReact: true, catSize: 1 };
+const APPEARANCE_DEFAULTS = { wallpaper: 'theme', image: null, dim: 12, blur: 0, detail: 'fine', ambient: true, reactive: true, power: 55, transparency: 3, font: 'inter', size: 14, accent: '', catVisible: true, catFollow: true, catReact: true, catSize: 1 };
 const FONT_STACKS = { inter: 'Inter,ui-sans-serif,system-ui,sans-serif', rounded: 'ui-rounded,"SF Pro Rounded",Inter,system-ui,sans-serif', humanist: 'Verdana,"Trebuchet MS",Inter,sans-serif', serif: 'Georgia,"Times New Roman",serif' };
 function validWallpaper(image) {
   return typeof image === 'string' && image.length <= 1200000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image);
@@ -2326,12 +2318,11 @@ function prepareWallpaper(picture) {
 }
 function cleanAppearance(raw) {
   const a = { ...APPEARANCE_DEFAULTS }, p = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  for (const [key, options] of Object.entries({ wallpaper: ['theme', 'winter', 'galaxy', 'nebula', 'cat', 'none', 'custom'], font: Object.keys(FONT_STACKS), cursorStyle: ['glove', 'pointer'], cursorSpeed: ['quick', 'gentle'], detail: ['standard', 'fine', 'ultra'] })) if (options.includes(p[key])) a[key] = p[key];
+  for (const [key, options] of Object.entries({ wallpaper: ['theme', 'winter', 'galaxy', 'nebula', 'cat', 'none', 'custom'], font: Object.keys(FONT_STACKS), detail: ['standard', 'fine', 'ultra'] })) if (options.includes(p[key])) a[key] = p[key];
   for (const [key, min, max] of [['dim', 0, 80], ['blur', 0, 20], ['transparency', 0, 12], ['power', 0, 100]]) if (typeof p[key] === 'number' && Number.isFinite(p[key])) a[key] = Math.round(Math.max(min, Math.min(max, p[key])));
   if (typeof p.reactive === 'boolean') a.reactive = p.reactive;
   if (typeof p.ambient === 'boolean') a.ambient = p.ambient;
   if ([13, 14, 16, 18].includes(p.size)) a.size = p.size;
-  if (typeof p.cursor === 'boolean') a.cursor = p.cursor;
   if (typeof p.accent === 'string' && /^#[\da-f]{6}$/i.test(p.accent)) a.accent = p.accent;
   if (validWallpaper(p.image)) a.image = p.image;
   for (const key of ['catVisible', 'catFollow', 'catReact']) if (typeof p[key] === 'boolean') a[key] = p[key];
@@ -2375,16 +2366,15 @@ function saveAppearance(patch) {
   try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(next)); }
   catch { renderAppearance(); $('#wallpaperStatus').textContent = 'Couldn’t save this change. Browser storage may be full or unavailable.'; return false; }
   appearance = next; applyAppearance();
-  if (!appearance.cursor) appCursor.hide();
   return true;
 }
 function renderAppearance() {
-  for (const [id, key] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim'], ['wallpaperBlur', 'blur'], ['surfaceTransparency', 'transparency'], ['fontChoice', 'font'], ['textSize', 'size'], ['cursorStyle', 'cursorStyle'], ['cursorSpeed', 'cursorSpeed'], ['artDetail', 'detail'], ['artPower', 'power']]) $('#' + id).value = appearance[key];
+  for (const [id, key] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim'], ['wallpaperBlur', 'blur'], ['surfaceTransparency', 'transparency'], ['fontChoice', 'font'], ['textSize', 'size'], ['artDetail', 'detail'], ['artPower', 'power']]) $('#' + id).value = appearance[key];
   $('#wallpaperDimValue').value = appearance.dim + '%'; $('#wallpaperBlurValue').value = appearance.blur + ' / 20'; $('#surfaceTransparencyValue').value = appearance.transparency + '%';
   const theme = document.documentElement.dataset.theme, galaxy = theme === 'galaxy', winter = theme === 'winter';
   $('#artReactive').setAttribute('aria-checked', String(appearance.reactive && !galaxy)); $('#artPowerValue').value = appearance.power + '%';
   $('#artReactiveLbl').textContent = winter ? 'Melt snow at the cursor' : 'Cursor reactions';
-  $('#artReactiveHelp').textContent = galaxy ? 'Galaxy moves on its own and never reacts to your pointer or Pagebot’s action cursor.' : winter ? 'Falling characters dissolve near a moving or stationary cursor. The forest stays still.' : 'Move through the glyphs and click for a short ripple. Reduced motion keeps the scene still.';
+  $('#artReactiveHelp').textContent = galaxy ? 'Galaxy moves on its own and never reacts to your cursor.' : winter ? 'Falling characters dissolve near a moving or stationary cursor. The forest stays still.' : 'Move through the glyphs and click for a short ripple. Reduced motion keeps the scene still.';
   $('#artPowerLbl').textContent = winter ? 'Melt radius' : 'Reaction strength';
   $('#artMotionField').hidden = !winter && !galaxy;
   $('#artMotion').setAttribute('aria-checked', String(appearance.ambient));
@@ -2397,21 +2387,18 @@ function renderAppearance() {
   $('#catSize').value = String(appearance.catSize);
   $('#catHostNote').hidden = extensionHost && ver >= 18 || hostV >= 18 || standalone;
   if (extensionHost && ver < 18) $('#catHostNote').textContent = 'Download and reload the latest extension for the ASCII cat to play on the page too.';
-  $('#cursorTog').setAttribute('aria-checked', String(appearance.cursor));
-  $('#cursorStyle').disabled = $('#cursorSpeed').disabled = !appearance.cursor;
   $('#accentColor').value = appearance.accent || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
   for (const id of ['wallpaperPreset', 'wallpaperDim', 'wallpaperBlur', 'surfaceTransparency', 'wallpaperUpload', 'artDetail', 'artReactive']) $('#' + id).disabled = prefs.theme === 'clear';
   $('#artReactive').disabled = prefs.theme === 'clear' || galaxy;
   $('#artPower').disabled = prefs.theme === 'clear' || galaxy || !appearance.reactive;
 }
-for (const [id, key, numeric] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim', true], ['wallpaperBlur', 'blur', true], ['surfaceTransparency', 'transparency', true], ['fontChoice', 'font'], ['textSize', 'size', true], ['cursorStyle', 'cursorStyle'], ['cursorSpeed', 'cursorSpeed'], ['accentColor', 'accent'], ['artDetail', 'detail'], ['artPower', 'power', true]]) {
+for (const [id, key, numeric] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim', true], ['wallpaperBlur', 'blur', true], ['surfaceTransparency', 'transparency', true], ['fontChoice', 'font'], ['textSize', 'size', true], ['accentColor', 'accent'], ['artDetail', 'detail'], ['artPower', 'power', true]]) {
   $('#' + id).addEventListener(numeric || id === 'accentColor' ? 'input' : 'change', e => { if (key === 'wallpaper') wallpaperRevision++; saveAppearance({ [key]: numeric ? +e.target.value : e.target.value }); });
 }
 for (const key of ['catVisible', 'catFollow', 'catReact']) $('#' + key).onclick = () => saveAppearance({ [key]: !appearance[key] });
 $('#catSize').onchange = e => saveAppearance({ catSize: +e.target.value });
 $('#artReactive').onclick = () => saveAppearance({ reactive: !appearance.reactive });
 $('#artMotion').onclick = () => saveAppearance({ ambient: !appearance.ambient });
-$('#cursorTog').onclick = () => saveAppearance({ cursor: !appearance.cursor });
 $('#accentReset').onclick = () => saveAppearance({ accent: '' });
 $('#wallpaperUpload').onclick = () => $('#wallpaperFile').click();
 $('#wallpaperRemove').onclick = () => { wallpaperRevision++; if (saveAppearance({ image: null, wallpaper: 'theme' })) $('#wallpaperStatus').textContent = 'Upload removed. Using the theme wallpaper.'; };
@@ -2436,9 +2423,9 @@ $('#appearanceReset').onclick = () => {
   for (const key of ['pb_motion', 'pb_density', 'pb_mini', 'pb_companion', 'pb_roam']) store.set(key, null);
   pet?.stop(); pet = null; applyDensity(true); applyMotion(); renderMini(); renderCompanions(); renderSheetPrefs();
   applyTheme('winter', true); savePrefs({ theme: 'winter' });
-  $('#wallpaperStatus').textContent = 'Appearance reset, including wallpaper, type, pets and cursor.';
+  $('#wallpaperStatus').textContent = 'Appearance reset, including wallpaper, type, pets and effects.';
 };
-addEventListener('storage', e => { if (e.key === APPEARANCE_KEY || e.key === null) { wallpaperRevision++; appearance = readAppearance(); applyAppearance(); appCursor.hide(); } });
+addEventListener('storage', e => { if (e.key === APPEARANCE_KEY || e.key === null) { wallpaperRevision++; appearance = readAppearance(); applyAppearance(); } });
 
 /* BEGIN SHARED CAT COMPANION */
 function createCatCompanion(doc, options) {
@@ -2633,28 +2620,6 @@ function catMood(mood) {
 document.addEventListener('pointerenter', () => { catInside = true; syncCatTheme(); });
 document.addEventListener('pointerleave', () => { catInside = false; syncCatTheme(); });
 document.addEventListener('pbmotion', () => syncCatTheme());
-// A passive cartoon hand: moves only for real app changes or live action steps. No idle tour or synthetic input.
-const appCursor = (() => {
-  const cursor = $('#botCursor'), glove = cursor.querySelector('.cursor-hand'); let timer = 0, frame = 0, queued = null;
-  const hide = () => { clearTimeout(timer); cancelAnimationFrame(frame); frame = 0; queued = null; cursor.classList.remove('active'); delete cursor.dataset.action; };
-  function follow(target, action = 'move') {
-    if (!appearance.cursor || minimized || document.hidden || !target?.isConnected || !shown(target)) return hide();
-    queued = { target, action }; clearTimeout(timer);
-    if (!frame) frame = requestAnimationFrame(() => {
-      frame = 0; const next = queued; queued = null;
-      if (!next || !shown(next.target)) return hide();
-      const r = next.target.getBoundingClientRect(), x = Math.max(4, Math.min(innerWidth - 65, r.left + Math.min(r.width * .55, 70))), y = Math.max(4, Math.min(innerHeight - 65, r.top + Math.min(r.height * .55, 24)));
-      cursor.style.transitionDuration = calm ? '0s' : appearance.cursorSpeed === 'gentle' ? '.3s,.12s' : '.18s,.12s';
-      cursor.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
-      glove.setAttribute('d', appearance.cursorStyle === 'pointer' ? 'M6 3 7 29 14 23 20 34 25 31 19 21 28 20Z' : 'M10 21V6a3 3 0 0 1 6 0v11-3a3 3 0 0 1 6 0v3-1a3 3 0 0 1 6 0v8c0 7-4 11-10 11-5 0-8-3-10-7l-4-6c-2-4 2-6 4-3l2 2Z');
-      cursor.dataset.action = next.action; cursor.querySelector('span').textContent = next.action === 'type' ? 'Typing' : next.action === 'click' ? 'Click' : 'Pagebot';
-      cursor.classList.add('active'); timer = setTimeout(hide, next.action === 'type' ? 1200 : 850);
-      asciiWallpaper?.react(x, y, next.action === 'click' ? 'click' : 'move');
-    });
-  }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
-  return { follow, hide };
-})();
 applyAppearance();
 /* BEGIN SHARED ASCII SCENE */
 function createAsciiScene(doc, options) {
@@ -2866,7 +2831,7 @@ function createArtwork() {
   }));
   const overlays = new MutationObserver(() => main.refresh());
   for (const id of ['log','sheet','hist','pdfs','ink']) overlays.observe($('#' + id), {attributes:true, attributeFilter:['hidden']});
-  return {refresh() { main.refresh(); previews.forEach(p => p.refresh()); }, pause() { main.pause(); previews.forEach(p => p.pause()); }, react:main.react};
+  return {refresh() { main.refresh(); previews.forEach(p => p.refresh()); }, pause() { main.pause(); previews.forEach(p => p.pause()); }};
 }
 asciiWallpaper = createArtwork();
 
@@ -3512,7 +3477,7 @@ $('#newBtn').onclick = startNewChat;
 // (+ menu or Chrome's own bar), log out, or leave the page.
 function closePanel() {
   catHidden = true; syncCatTheme();
-  appCursor.hide(); asciiWallpaper?.pause();
+  asciiWallpaper?.pause();
   if (actRun) ctrl?.abort(); // an answer acting on the page stops when you close the panel
   if (embedded) { release(); tell('close'); } // the bookmarklet answers with "hidden" once it has faded out
   else if (popup) window.close();
@@ -4446,7 +4411,7 @@ function actLine(bot, name) {
 }
 // Sonnet's short notes between page steps ({t:'note'}), as small progress lines among the steps
 function actNote(bot, v) { const n = el('div', 'anote'); n.textContent = clip(v, 400); actSteps(bot).appendChild(n); scroll(); }
-function actSet(line, text, how) { if (how === 'fail' || how === 'skip') appCursor.hide(); else if (!how) appCursor.follow(line, 'move'); line.className = 'astep ' + (how || 'live'); line.querySelector('.at').textContent = text; scroll(); }
+function actSet(line, text, how) { line.className = 'astep ' + (how || 'live'); line.querySelector('.at').textContent = text; scroll(); }
 // the approval card stands in for the step line until you choose. It never takes the keyboard (see focus, above).
 function actAsk(run, line, now, info, wait) {
   return new Promise(resolve => {
@@ -4602,7 +4567,6 @@ async function actHand(run, ev, name, input, line, post, fail) {
     if (v === 'all') run.all = true;
   }
   actSet(line, now + '…');
-  appCursor.follow(line, op === 'fill' ? 'type' : 'click');
   if (info.nav) { // the page (and the panel with it) goes away on this click, so its result goes first
     await post({ result: { role: info.role, label: info.label, ok: 1 }, note: done });
     actSet(line, done, 'done');
@@ -4618,7 +4582,6 @@ async function actHand(run, ev, name, input, line, post, fail) {
 }
 // the answer ended (or you stopped it): cards still waiting give up, and steps still running say they stopped
 function actEnd(run) {
-  appCursor.hide();
   run.over = true;
   for (const done of [...run.asks]) done('stop');
   run.bot.querySelectorAll('.astep.live').forEach(l => actSet(l, l.querySelector('.at').textContent.replace(/…$/, '') + ' — stopped', 'skip'));
@@ -4634,7 +4597,6 @@ function closeMenus() {
   openMenu = null;
 }
 function toggleMenu(menu, btn) {
-  appCursor.follow($(btn), 'click');
   const show = openMenu !== menu;
   closeMenus();
   if (!show) return;
@@ -4944,7 +4906,7 @@ function setStatus() {
 }
 function setMin(on) {
   if (!hostV2 || minimized === on) return;
-  minimized = on; syncCatTheme(); appCursor.hide(); body.classList.toggle('min', on);
+  minimized = on; syncCatTheme(); body.classList.toggle('min', on);
   $('#minBtn').title = on ? 'Expand' : 'Minimize';
   if (on) { closeSheet(); closeHistory(); closeMenus(); release(); } else unseen = false;
   const asPet = on ? petOn() : petMode;
@@ -6270,7 +6232,6 @@ const ICON_SEND = '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></s
 const ICON_STOP = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></svg>';
 let stopAt = 0;
 function stopMode(on) {
-  if (!on) appCursor.hide();
   const b = $('#sendBtn');
   stopAt = on ? performance.now() : 0;
   b.innerHTML = on ? ICON_STOP : ICON_SEND;
@@ -6459,11 +6420,11 @@ async function send() {
         if (ev.conversationId) named = true;
         if (ev.t === 'id' && reqBody.conversationId && ev.conversationId !== reqBody.conversationId && gen === chatGen) historyGone(u); // chat history
         if (ev.conversationId && gen === chatGen) convId = ev.conversationId;
-        if (ev.t === 'd') { acc += ev.v; renderer.queue(acc); appCursor.follow(out, 'type'); }
+        if (ev.t === 'd') { acc += ev.v; renderer.queue(acc); }
         else if (ev.t === 's') searchStep(bot, ev.q);
         else if (ev.t === 'act' && run) pageAct(run, ev);
         else if (ev.t === 'note') actNote(bot, ev.v); // page actions on Sonnet: a progress note
-        else if (ev.t === 'done') { appCursor.hide(); renderer.flush(); refused = 'refusal' in ev; if (ctrl === mine) { ctrl = null; stopMode(false); } finish(bot, out, ev, acc); say(refused ? 'No answer this time' : 'Answer ready'); }
+        else if (ev.t === 'done') { renderer.flush(); refused = 'refusal' in ev; if (ctrl === mine) { ctrl = null; stopMode(false); } finish(bot, out, ev, acc); say(refused ? 'No answer this time' : 'Answer ready'); }
         else if (ev.t === 'err') { if (ev.quota && cfg) { cfg.quota = ev.quota; renderQuota(); } if (!ev.conversationId) pdfBack(); throw new Error(ev.v); } // a broken-off answer stays in the chat
       }
     }
@@ -6547,7 +6508,7 @@ function expandCommand(c, input, what) {
   const t = c.own ? c.prompt : c.prompt(what);
   return c.needsInput ? t.replaceAll('{input}', () => input) : input ? `${t}\n\n${input}` : t;
 }
-function setBox(v, at = v.length) { if (v) appCursor.follow(q, 'type'); q.value = v; autosize(); q.setSelectionRange(at, at); }
+function setBox(v, at = v.length) { q.value = v; autosize(); q.setSelectionRange(at, at); }
 // a panel action, or a hint in place of sending
 function slashAct(plan) {
   if (plan.fill) setBox(`/${plan.fill.name} `);
