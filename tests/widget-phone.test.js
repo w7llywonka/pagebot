@@ -90,13 +90,14 @@ async function motionFixture(t, theme, {copies=1, reactive=true, ambient=true, q
     const image=document.createElement('canvas');image.width=120;image.height=180;
     const g=image.getContext('2d'), gradient=g.createLinearGradient(0,0,120,180);gradient.addColorStop(0,'#0d102b');gradient.addColorStop(.5,'#7f4fa6');gradient.addColorStop(1,'#bdd4e6');g.fillStyle=gradient;g.fillRect(0,0,120,180);g.fillStyle='#efe9ff';for(let i=0;i<24;i++)g.fillRect(i*19%120,i*31%180,2,2);
     const src=image.toDataURL(), make=(0,eval)('(' + factory + ')');
-    window.__prefs={theme,kind:theme,src,detail:'fine',reactive,power:55,ambient};window.__quiet=quiet;window.__paused=false;window.__scenes=[];window.__canvases=[];window.__draws=[];
+    window.__prefs={theme,kind:theme,src,detail:'fine',reactive,power:55,ambient};window.__quiet=quiet;window.__paused=false;window.__scenes=[];window.__canvases=[];window.__draws=[];window.__glyphs=[];
     for(let i=0;i<copies;i++) {
-      const c=document.createElement('canvas');c.style.cssText='display:block;width:420px;height:640px';document.body.append(c);__canvases.push(c);__draws.push([]);
+      const c=document.createElement('canvas');c.style.cssText='display:block;width:420px;height:640px';document.body.append(c);__canvases.push(c);__draws.push([]);__glyphs.push([]);
       const ctx=c.getContext('2d'), stroke=ctx.strokeText.bind(ctx);ctx.strokeText=(text,x,y) => {__draws[i].push({text,x,y,alpha:ctx.globalAlpha});return stroke(text,x,y);};
+      const fill=ctx.fillText.bind(ctx);ctx.fillText=(text,x,y) => {if(ctx.font.startsWith('10px '))__glyphs[i].push({text,x,y});return fill(text,x,y);};
       __scenes.push(make(document,{canvas:c,settings:() => __prefs,quiet:() => __quiet,paused:() => __paused}));
     }
-    window.__tick = dt => {__time+=dt;__draws.forEach(a => a.length=0);const callbacks=[...__queue.values()];__queue.clear();callbacks.forEach(cb => cb(__time));};
+    window.__tick = dt => {__time+=dt;__draws.forEach(a => a.length=0);__glyphs.forEach(a => a.length=0);const callbacks=[...__queue.values()];__queue.clear();callbacks.forEach(cb => cb(__time));};
     window.__hash = i => {const c=__canvases[i],pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let h=2166136261;for(let n=0;n<pixels.length;n++)h=Math.imul(h^pixels[n],16777619);return h>>>0;};
   },{factory:createAsciiScene.toString(),theme,copies,reactive,ambient,quiet});
   await page.waitForFunction(n => __decoded === n,copies,{polling:10});
@@ -410,8 +411,8 @@ browserTest('older bookmarks receive ASCII locally without the previous raster c
   await f.settings();assert.equal(await f.frame.locator('#expandRow').isVisible(),false);
 });
 
-browserTest('high-density wide ASCII scenes stay within the backing-store and character budgets', async t => {
-  const f = await fixture(t,{width:1800,dpr:3});
+for (const theme of ['winter','galaxy']) browserTest(`high-density wide ${theme} scenes stay within the backing-store and character budgets`, async t => {
+  const f = await fixture(t,{width:1800,dpr:3,theme});
   await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.ready === 'true');
   const result = await f.frame.locator('#asciiWall').evaluate(c => ({pixels:c.width*c.height, cols:+c.dataset.cols}));
   assert.ok(result.pixels <= 2000000,JSON.stringify(result)); assert.ok(result.cols <= 280,JSON.stringify(result));
@@ -429,6 +430,33 @@ browserTest('Galaxy moves autonomously and pointer or programmatic click input c
   assert.notEqual(await f.hash(),before,'the actual cloud/star pixels change without more input');
   assert.equal(await f.hash(0),await f.hash(1),'targeted input cannot perturb the autonomous scene');
   assert.deepEqual(await f.page.evaluate(() => __canvases.map(c => [c.dataset.motion,c.dataset.reacting])),[['galaxy','false'],['galaxy','false']]);
+});
+
+browserTest('Galaxy has a steady bright nucleus and star clusters that visibly orbit instead of sliding the image', async t => {
+  const f=await motionFixture(t,'galaxy');
+  const snapshot = () => f.page.evaluate(() => {
+    const c=__canvases[0], g=c.getContext('2d'), p=g.getImageData(174,200,72,60).data;
+    let x=0,y=0,n=0;for(let i=0;i<p.length;i+=4)if(p[i]>225 && p[i+1]>225 && p[i+2]>225 && p[i+3]>100){const at=i/4;x+=at%72;y+=Math.floor(at/72);n++;}
+    return {nucleus:{x:x/n+174,y:y/n+200,pixels:n},stars:__glyphs[0].filter(s=>s.text==='+'),kind:c.dataset.galaxy,count:+c.dataset.orbits};
+  });
+  const before=await snapshot();assert.equal(before.kind,'spiral');assert.ok(before.count>=32 && before.count<=96);assert.ok(before.nucleus.pixels>20);assert.ok(before.stars.length>=3);
+  for(let i=0;i<50;i++)await f.tick(60);
+  const after=await snapshot();assert.equal(after.stars.length,before.stars.length);
+  assert.ok(Math.hypot(after.stars[0].x-before.stars[0].x,after.stars[0].y-before.stars[0].y)>20,'the arm cluster travels visibly around the nucleus');
+  assert.ok(Math.hypot(after.nucleus.x-before.nucleus.x,after.nucleus.y-before.nucleus.y)<4,'the bright nucleus stays in place');
+  await f.page.evaluate(() => {__prefs.ambient=false;__scenes[0].refresh();__tick(60);});
+  const frozen=await f.hash();for(let i=0;i<5;i++)await f.tick(60);
+  assert.equal(await f.hash(),frozen);assert.equal(await f.page.evaluate(() => __queue.size),0);
+});
+
+browserTest('Galaxy preserves an uploaded picture composition rather than replacing it with the spiral', async t => {
+  const f=await motionFixture(t,'galaxy');
+  const cornerInk=()=>f.page.evaluate(()=>{const p=__canvases[0].getContext('2d').getImageData(24,24,64,64).data;let sum=0;for(let i=3;i<p.length;i+=4)sum+=p[i];return sum;});
+  const spiralInk=await cornerInk();
+  await f.page.evaluate(()=>{__prefs.kind='custom';__scenes[0].refresh();__tick(60);});
+  assert.equal(await f.page.evaluate(()=>__canvases[0].dataset.galaxy),'reference');
+  assert.equal(await f.page.evaluate(()=>+__canvases[0].dataset.orbits),0);
+  assert.ok(await cornerInk()>spiralInk+10000,'the uploaded art still fills its original rectangular scene');
 });
 
 browserTest('Winter snow falls into a stationary cursor and visibly dissolves instead of displacing the forest', async t => {
