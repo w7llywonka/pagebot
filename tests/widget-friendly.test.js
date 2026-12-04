@@ -234,7 +234,7 @@ browserTest('at the limit the quieter Send keeps its contrast in Winter and in e
   await page.locator('#limitCard').waitFor({ state: 'visible' });
   await sendKeepsContrast(page, 'winter');
   const solid = [...widget.slice(widget.indexOf('const THEMES = ['), widget.indexOf('const light = matchMedia')).matchAll(/^\s*\['([a-z]+)', '[^']+', '#/gm)].map(m => m[1]);
-  assert.equal(solid.length, 2);
+  assert.deepEqual(solid, ['winter', 'galaxy', 'cat']);
   for (const name of solid) { // (Glass and Clear: the same tokens, measured over a page in widget-palette.test.js)
     await page.evaluate(name => { document.documentElement.dataset.theme = name; document.getAnimations().forEach(a => a.finish()); }, name);
     await sendKeepsContrast(page, name);

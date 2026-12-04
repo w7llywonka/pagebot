@@ -25,7 +25,7 @@ const paragraph = 'A real article paragraph. ' + 'The complete argument is usefu
 const host = `<!doctype html><html><head><title>Reading fixture</title><style>body{margin:0;padding:20px;background:#e8f0e3;font:16px sans-serif}input{display:block;margin:12px 0}</style></head><body>
 <h1>Reading fixture</h1><p id="article">${paragraph}</p><label for="email">Email</label><input id="email" value="before@example.test"><label for="password">Password</label><input id="password" type="password" value="private-password"><input id="file" type="file"><button id="continue">Continue</button></body></html>`;
 const boot = {
-  authed: true, who: 'user', version: 14, theme: 'winter', lockMinutes: 0,
+  authed: true, who: 'user', version: 17, theme: 'winter', lockMinutes: 0,
   user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true, passcode: false },
   prefs: { theme: 'winter', model: 'haiku', web: false, actions: true, actionsAuto: false },
   limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 }, models: [{ key: 'haiku', label: 'Haiku' }],
@@ -42,7 +42,7 @@ before(async () => {
       res.setHeader('Content-Security-Policy', `default-src 'self'; script-src ${scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors * chrome-extension:`);
       res.setHeader('Content-Type', 'text/html'); return res.end(widget);
     }
-    if (url.pathname === '/config.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end('globalThis.PAGEBOT_CONFIG=' + JSON.stringify({ origin, version: 14 }) + ';'); }
+    if (url.pathname === '/config.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end('globalThis.PAGEBOT_CONFIG=' + JSON.stringify({ origin, version: 17 }) + ';'); }
     const filename = url.pathname.slice(1);
     if (files[filename]) { res.setHeader('Content-Type', filename.endsWith('.js') ? 'text/javascript' : filename.endsWith('.css') ? 'text/css' : 'text/html'); return res.end(files[filename]); }
     res.statusCode = 404; res.end();
@@ -60,6 +60,7 @@ async function fixture(t, { theme = 'winter' } = {}) {
   const page = await context.newPage(); await page.goto(origin + '/host'); await page.evaluate(tools);
   await context.exposeBinding('__pagebotBroker', async (_source, message) => {
     state.calls.push(message);
+    if (JSON.stringify(message.payload || {}).length > 60000) return {error: 'That page request is too large.'};
     if (!state.connected) return { error: 'The active tab changed. Return to the connected tab.' };
     const data = message.payload || {};
     if (message.type === 'status') return { tab: { id: 7, url: origin + '/host', title: 'Reading fixture' } };
@@ -165,14 +166,28 @@ browserTest('packaged panel and extension widget use page context and screenshot
   assert.match(await f.panel.locator('#notice').innerText(), /active tab changed/);
 });
 
-browserTest('Cat themes the packaged extension header and provides the same local ASCII companion', async t => {
+browserTest('Cat themes the packaged extension header and provides the same reference-art companion', async t => {
   const f = await fixture(t, { theme: 'cat' });
   await f.frame.locator('#q').click();
   await f.frame.locator('#catCompanion').waitFor({ state: 'visible' });
   assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), 'cat');
   assert.equal(await f.panel.evaluate(() => document.documentElement.dataset.theme), 'cat');
-  assert.equal(await f.panel.locator('header').evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(21, 31, 43)');
+  assert.equal(await f.panel.locator('header').evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(250, 248, 245)');
   assert.equal(await f.frame.locator('#catCompanion').evaluate(e => getComputedStyle(e).pointerEvents), 'none');
+  await f.frame.evaluate(() => document.dispatchEvent(new Event('pointerleave')));
+  await f.page.locator('#__pagebot_cat[data-portrait=true]').waitFor({state: 'visible'});
+  const uploads = () => f.state.calls.filter(c => c.type === 'tool' && c.payload?.name === 'cat' && c.payload.input?.art);
+  assert.equal(uploads().length, 1);
+  assert.equal(uploads()[0].payload.input.art.pixels.length, 49152);
+  assert.ok(JSON.stringify(uploads()[0].payload).length < 60000, 'the artwork respects the real broker size limit');
+  assert.equal(await f.page.locator('#__pagebot_cat').evaluate(c => c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i) => i % 4 === 3 && v > 0)), true, 'the portrait paints despite the host CSP forbidding images');
+  // A navigation loses the page helper's bitmap; the next exchange restores it once.
+  await f.page.evaluate(() => globalThis.__pagebotExtensionTools.tool('cat', {on:false}));
+  await f.frame.evaluate(() => document.dispatchEvent(new Event('pointerenter')));
+  await f.frame.waitForFunction(() => document.querySelector('#catCompanion').dataset.visible === 'true');
+  await f.frame.evaluate(() => document.dispatchEvent(new Event('pointerleave')));
+  await f.page.locator('#__pagebot_cat[data-portrait=true]').waitFor({state: 'visible'});
+  assert.equal(uploads().length, 2);
 });
 
 browserTest('extension widget keeps field approvals and protected-field refusal before page edits', async t => {

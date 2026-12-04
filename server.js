@@ -19,7 +19,7 @@ const PUB = path.join(__dirname, 'public');
 const PORT = process.env.PORT || 3000;
 // pagebot's version. It's written into the bookmark people drag from the homepage, so raise it by one to release an
 // update: panels opened from an older bookmark then send people to the homepage to drag the new one.
-const VERSION = 16; // 16: interactive ASCII Cat theme on the page and in the panel; 15: phone-style shared interface, image-guided themes and appearance settings; 14: preserve complete page paragraphs within the overall extraction budget; 13: Minimize turns the panel into a little red panda, a see-through 120 px frame (see README, “The panda”); 12: page actions use the browser toolset: screenshots, coordinates, keys, and a page tree that sees into shadow DOM and frames (see README, “Page actions”); 11: the panel opens half-screen sized, worked out from the window (see README, “Size”); 10: the bookmarklet's page-action checks got stricter (see README, “Page actions”)
+const VERSION = 17; // 17: photographic themes, quieter phone interface and reference-cat bitmap companion; 15: appearance settings and action cursor; 14: preserve complete page paragraphs; 13: minimized companion pets; 12: browser page tools; 11: viewport-relative size; 10: stricter page-action checks.
 // Claude's web search tool versions differ per model.
 const MODELS = {
   haiku: { id: process.env.HAIKU_MODEL || process.env.MODEL || 'claude-haiku-5-5', label: 'Haiku 5.5', search: 'web_search_20250305' },

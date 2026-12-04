@@ -74,6 +74,13 @@ test('an own extension panel opened as a browser tab is trusted by its URL', asy
   assert.deepEqual(await f.send('tool', {name: 'view'}, {...trusted(), tab: {...TAB, id: 10, url: `${ORIGIN}/panel.html?tab=7`}}), {ok: true});
 });
 
+test('the cat bitmap fits the broker limit while oversized page requests remain rejected', async () => {
+  const f = worker();
+  const input = {on:true, visible:true, art:{pixels:Buffer.alloc(96 * 96 * 4).toString('base64')}};
+  assert.deepEqual(await f.send('tool', {name:'cat', input}), {ok:true});
+  assert.match((await f.send('tool', {name:'cat', input:{...input, art:{pixels:'a'.repeat(60000)}}})).error, /too large/);
+});
+
 test('switching tabs during helper injection prevents the page operation', async () => {
   const f = worker({queries: [[TAB], [{...TAB, id: 8}]]});
   assert.ok((await f.send('act', {name: 'click', input: {ref: 'ref_1'}})).error);

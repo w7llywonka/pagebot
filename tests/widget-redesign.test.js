@@ -175,8 +175,8 @@ browserTest('Settings keeps its sections and exposes curated finishes with accur
   const names = await f.frame.locator('.themes .sw .nm').allInnerTexts();
   assert.deepEqual(names, ['Clear', 'Winter', 'Galaxy', 'Cat']);
   // a swatch carries its theme's colours, like the older ones
-  assert.equal(await f.frame.locator('.sw[data-t=winter]').evaluate(e => e.style.getPropertyValue('--sw-acc')), '#b1ddf5');
-  assert.equal(await f.frame.locator('.sw[data-t=galaxy]').evaluate(e => e.style.getPropertyValue('--sw-acc')), '#dfbbfb');
+  assert.equal(await f.frame.locator('.sw[data-t=winter]').evaluate(e => e.style.getPropertyValue('--sw-acc')), '#355c72');
+  assert.equal(await f.frame.locator('.sw[data-t=galaxy]').evaluate(e => e.style.getPropertyValue('--sw-acc')), '#c8b3e0');
 });
 
 browserTest('every solid finish has readable text: the palette pairs and the real components, all at WCAG 4.5 or better', async t => {
@@ -234,7 +234,7 @@ browserTest('every solid finish has readable text: the palette pairs and the rea
   assert.deepEqual(failures, []);
 });
 
-browserTest('wallpapers use one canvas layer and Clear retains its transparent behavior', async t => {
+browserTest('wallpapers stay behind content and Clear retains its transparent behavior', async t => {
   const f = await fixture(t); await f.ready();
   for (const name of NEW_THEMES) {
     const result = await f.frame.evaluate(n => {
@@ -335,14 +335,14 @@ browserTest('the big layout switches on with the panel: a centred reading column
   assert.ok(Math.abs(w.gutter - 320) <= 1 && Math.abs(w.botLeft - w.gutter) <= 1, `the column is centred: ${w.gutter} / ${w.botLeft}`);
   assert.ok(w.msgFont >= 16, `type ${w.msgFont}`);
   assert.ok(w.boxWidth <= 788 && w.boxWidth > 700 && Math.abs(w.boxLeft - (1400 - w.boxWidth) / 2) <= 2, `message box ${w.boxWidth} at ${w.boxLeft}`);
-  assert.equal(w.hd, 56);
+  assert.equal(w.hd, 60);
   assert.ok(w.qMin >= 52);
-  // narrow: exactly what it always was (14px type, 12px of side space, the box the full width less its padding, 46px header)
+  // Narrow panels keep readable type, deliberate gutters and a comfortably sized composer.
   assert.equal(n.msgFont, 14);
-  assert.ok(n.gutter >= 12 && n.gutter < 13, `side space ${n.gutter}`);
-  assert.equal(n.hd, 56);
+  assert.ok(n.gutter >= 18 && n.gutter <= 28, `side space ${n.gutter}`);
+  assert.equal(n.hd, 60);
   assert.ok(n.qMin >= 52, 'the narrow composer leaves comfortable room for input');
-  assert.ok(n.boxWidth >= 355 && n.boxWidth <= 360, `box ${n.boxWidth}`);
+  assert.ok(n.boxWidth >= 336 && n.boxWidth <= 356, `box ${n.boxWidth}`);
   assert.ok(n.botWidth <= 356);
 });
 

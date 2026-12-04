@@ -232,7 +232,7 @@ browserTest('Appearance: theme changes persist through the prefs route, with nam
   const f = await fixture(t, { width: 720 });
   await f.opens(); await f.go('appearance');
   assert.equal(await f.frame.locator('.themes .sw').count(), THEMES.length);
-  assert.equal(await f.frame.locator('.sw .ds').first().innerText(), 'The page shines through', 'each swatch says what it is');
+  assert.equal(await f.frame.locator('.sw .ds').first().innerText(), 'The page beneath', 'each swatch says what it is');
   const pv = await f.frame.locator('.sw[data-t=winter] .pv').evaluate(e => e.getBoundingClientRect().height);
   assert.ok(pv >= 60, `a bigger preview: ${pv}px`);
   await f.frame.locator('.sw[data-t=winter]').click();

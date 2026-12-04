@@ -51,6 +51,6 @@ The shared chat interface bundles Inter Variable by Rasmus Andersson (https://rs
 
 ## Theme reference images
 
-The ASCII grids in `public/assets/wallpapers.json` derive from the Winter forest and Galaxy references supplied by the repository owner. The Snow cat grid is a stylized ASCII interpretation of the additional winter reference. Original raster reference pictures are not bundled.
+The Winter forest and two Galaxy photographs in `public/assets/wallpapers/` were supplied by the repository owner for this theme redesign. They are bundled unchanged. Their inclusion does not grant a separate license to extract or redistribute them.
 
-The Cat theme portrait and moving companion are original ASCII interpretations of the owner's wide-eyed black-cat reference. No raster copy of the photo is bundled.
+`public/assets/cat.webp` is an AI-painted transparent cutout based on the owner's supplied black-cat photograph, generated for the explicitly requested Cat theme. It is an interpretation of that reference, not an unaltered photograph. The same artwork supplies the theme preview and animated companion. Its bitmap is resized for transport; the original reference photograph is not bundled. The previous character-grid artwork and renderer have been removed.

@@ -121,7 +121,7 @@ browserTest('the default is Comfortable: no class on <html>, nothing saved, and 
   const f = await fixture(t);
   assert.equal(await f.dense(), false);
   assert.equal(await f.saved(), null);
-  assert.equal(await f.frame.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--hd').trim()), '56px', 'the phone header');
+  assert.equal(await f.frame.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--hd').trim()), '60px', 'the phone header');
   await f.opens(); await f.go('appearance');
   assert.deepEqual(await f.frame.locator('#densitySeg button').allInnerTexts(), ['Comfortable', 'Compact']);
   assert.equal(await f.frame.locator('#densitySeg .on').innerText(), 'Comfortable');
