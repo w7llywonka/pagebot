@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { before, after, test } from 'node:test';
 import { fulfillAsset } from './helpers/assets.mjs';
+import { createAsciiScene } from '../lib/ascii-scene.js';
 
 const require = createRequire(import.meta.url);
 let chromium; try { ({ chromium } = require('playwright')); } catch {}
@@ -72,6 +73,36 @@ async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced =
   };
   const start = async () => { await frame.locator('#q').fill('Help with the form'); await frame.locator('#sendBtn').click(); await frame.waitForFunction(() => !!window.__push); };
   return { context, page, frame, state, settings, saved, push, act, start, mount };
+}
+
+// A real canvas with a controlled clock makes continuous motion and cursor independence reproducible.
+async function motionFixture(t, theme, {copies=1, reactive=true, ambient=true, quiet=false} = {}) {
+  const context = await browser.newContext({viewport:{width:440,height:800}}); t.after(() => context.close());
+  const page = await context.newPage(); page.on('pageerror', e => { throw e; });
+  await page.setContent('<!doctype html><html style="--bg:' + (theme === 'galaxy' ? '#15131e' : '#e8eff2') + '"><body style="margin:0"></body></html>');
+  await page.evaluate(({factory,theme,copies,reactive,ambient,quiet}) => {
+    window.__time = 1000; window.__queue = new Map(); let id = 0;
+    window.requestAnimationFrame = cb => {const key=++id;__queue.set(key,cb);return key;};
+    window.cancelAnimationFrame = key => __queue.delete(key);
+    Object.defineProperty(performance,'now',{configurable:true,value:() => __time});
+    window.__decoded = 0; const RealImage = Image;
+    window.Image = function(...args) { const image=new RealImage(...args), decode=image.decode.bind(image);image.decode=async () => {await decode();__decoded++;};return image; };
+    const image=document.createElement('canvas');image.width=120;image.height=180;
+    const g=image.getContext('2d'), gradient=g.createLinearGradient(0,0,120,180);gradient.addColorStop(0,'#0d102b');gradient.addColorStop(.5,'#7f4fa6');gradient.addColorStop(1,'#bdd4e6');g.fillStyle=gradient;g.fillRect(0,0,120,180);g.fillStyle='#efe9ff';for(let i=0;i<24;i++)g.fillRect(i*19%120,i*31%180,2,2);
+    const src=image.toDataURL(), make=(0,eval)('(' + factory + ')');
+    window.__prefs={theme,kind:theme,src,detail:'fine',reactive,power:55,ambient};window.__quiet=quiet;window.__paused=false;window.__scenes=[];window.__canvases=[];window.__draws=[];
+    for(let i=0;i<copies;i++) {
+      const c=document.createElement('canvas');c.style.cssText='display:block;width:420px;height:640px';document.body.append(c);__canvases.push(c);__draws.push([]);
+      const ctx=c.getContext('2d'), stroke=ctx.strokeText.bind(ctx);ctx.strokeText=(text,x,y) => {__draws[i].push({text,x,y,alpha:ctx.globalAlpha});return stroke(text,x,y);};
+      __scenes.push(make(document,{canvas:c,settings:() => __prefs,quiet:() => __quiet,paused:() => __paused}));
+    }
+    window.__tick = dt => {__time+=dt;__draws.forEach(a => a.length=0);const callbacks=[...__queue.values()];__queue.clear();callbacks.forEach(cb => cb(__time));};
+    window.__hash = i => {const c=__canvases[i],pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let h=2166136261;for(let n=0;n<pixels.length;n++)h=Math.imul(h^pixels[n],16777619);return h>>>0;};
+  },{factory:createAsciiScene.toString(),theme,copies,reactive,ambient,quiet});
+  await page.waitForFunction(n => __decoded === n,copies,{polling:10});
+  await page.evaluate(() => __tick(60));
+  await page.waitForFunction(() => __canvases.every(c => c.dataset.ready === 'true'),null,{polling:10});
+  return {page, tick:dt => page.evaluate(dt => __tick(dt),dt), hash:(i=0) => page.evaluate(i => __hash(i),i)};
 }
 
 for (const width of [300, 390, 720]) browserTest(`phone appearance fits ${width}px with large type and fully colors each theme`, async t => {
@@ -178,7 +209,7 @@ browserTest('disabling the cursor persists and no cursor appears during subseque
 });
 
 browserTest('fine ASCII reacts to the pointer and clicks, settles while idle, and pauses when minimized', async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, {theme:'cat',store:{[KEY]:JSON.stringify({wallpaper:'winter',catVisible:false})}});
   await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.ready === 'true');
   const hash = () => f.frame.locator('#asciiWall').evaluate(c => { const p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let sum=0;for(let i=0;i<p.length;i++)sum=(sum+p[i])>>>0;return sum; });
   const before = await hash();
@@ -286,7 +317,7 @@ browserTest('Cat is paused while the original minimized pet is active and after 
 });
 
 browserTest('ASCII detail, strength and pause controls persist; reduced motion and overlays stop effects', async t => {
-  const f = await fixture(t); await f.settings();
+  const f = await fixture(t,{theme:'cat',store:{[KEY]:JSON.stringify({wallpaper:'winter',catVisible:false})}}); await f.settings();
   await f.frame.locator('#artDetail').selectOption('ultra');
   await f.frame.locator('#artPower').evaluate(e => {e.value='80';e.dispatchEvent(new Event('input',{bubbles:true}));});
   await f.frame.locator('#artReactive').click();
@@ -355,4 +386,60 @@ browserTest('high-density wide ASCII scenes stay within the backing-store and ch
   await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.ready === 'true');
   const result = await f.frame.locator('#asciiWall').evaluate(c => ({pixels:c.width*c.height, cols:+c.dataset.cols}));
   assert.ok(result.pixels <= 2000000,JSON.stringify(result)); assert.ok(result.cols <= 280,JSON.stringify(result));
+});
+
+browserTest('Galaxy moves autonomously and pointer, click and action-cursor input cannot alter its rendering', async t => {
+  const f=await motionFixture(t,'galaxy',{copies:2});
+  assert.equal(await f.hash(0),await f.hash(1));const before=await f.hash();
+  await f.page.evaluate(() => {
+    document.dispatchEvent(new PointerEvent('pointermove',{clientX:120,clientY:180,bubbles:true}));
+    document.dispatchEvent(new MouseEvent('click',{clientX:150,clientY:200,bubbles:true}));
+    __scenes[0].react(130,170,'click');
+    for(let i=0;i<12;i++)__tick(60);
+  });
+  assert.notEqual(await f.hash(),before,'the actual cloud/star pixels change without more input');
+  assert.equal(await f.hash(0),await f.hash(1),'targeted input cannot perturb the autonomous scene');
+  assert.deepEqual(await f.page.evaluate(() => __canvases.map(c => [c.dataset.motion,c.dataset.reacting])),[['galaxy','false'],['galaxy','false']]);
+});
+
+browserTest('Winter snow falls into a stationary cursor and visibly dissolves instead of displacing the forest', async t => {
+  const f=await motionFixture(t,'winter');
+  const result=await f.page.evaluate(() => {
+    __tick(60);const f=__draws[0].find(p => p.y>30 && p.y<300 && p.x>40 && p.x<380);if(!f)throw new Error('No visible flake');
+    const cursor={x:f.x,y:f.y+100}, before=+__canvases[0].dataset.melted;
+    document.dispatchEvent(new PointerEvent('pointermove',{clientX:cursor.x,clientY:cursor.y,bubbles:true}));
+    let dissolved=false;
+    for(let i=0;i<90;i++) {__tick(60);if(__draws[0].some(p => p.text==='.' && p.alpha<.6 && Math.hypot(p.x-cursor.x,p.y-cursor.y)<34))dissolved=true;}
+    return {before,melted:+__canvases[0].dataset.melted,dissolved,snow:+__canvases[0].dataset.snow,motion:__canvases[0].dataset.motion};
+  });
+  assert.ok(result.melted>result.before,JSON.stringify(result));assert.equal(result.dissolved,true,'a flake shrinks to a fading ASCII dot');assert.equal(result.motion,'snow');assert.ok(result.snow<=96);
+});
+
+browserTest('snow can fall without cursor melting and scene animation can be paused without a redraw loop', async t => {
+  const f=await motionFixture(t,'winter',{reactive:false});const before=await f.hash();
+  await f.page.evaluate(() => {document.dispatchEvent(new PointerEvent('pointermove',{clientX:160,clientY:200,bubbles:true}));for(let i=0;i<20;i++)__tick(60);});
+  assert.notEqual(await f.hash(),before);assert.equal(await f.page.evaluate(() => +__canvases[0].dataset.melted),0);
+  await f.page.evaluate(() => {__prefs.ambient=false;__scenes[0].refresh();__tick(60);});
+  const frozen=await f.hash(), frames=await f.page.evaluate(() => __canvases[0].dataset.frames);
+  for(let i=0;i<5;i++)await f.tick(60);
+  assert.equal(await f.hash(),frozen);assert.equal(await f.page.evaluate(() => __canvases[0].dataset.frames),frames);assert.equal(await f.page.evaluate(() => __queue.size),0);
+});
+
+browserTest('ambient weather obeys reduced motion, visibility pausing and renderer cleanup', async t => {
+  const f=await motionFixture(t,'galaxy',{quiet:true});const still=await f.hash();await f.tick(1000);assert.equal(await f.hash(),still);
+  await f.page.evaluate(() => {__quiet=false;__scenes[0].refresh();__tick(60);__tick(60);});assert.notEqual(await f.hash(),still);
+  await f.page.evaluate(() => {__paused=true;__scenes[0].refresh();});const at=await f.hash();await f.tick(1000);assert.equal(await f.hash(),at);assert.equal(await f.page.evaluate(() => __queue.size),0);
+  await f.page.evaluate(() => {__paused=false;__scenes[0].refresh();__tick(60);__tick(60);__scenes[0].destroy();});
+  await f.page.evaluate(() => document.dispatchEvent(new PointerEvent('pointermove',{clientX:120,clientY:150,bubbles:true})));assert.equal(await f.page.evaluate(() => __queue.size),0);
+});
+
+browserTest('weather controls persist and Galaxy cursor controls remain off and unavailable', async t => {
+  const f=await fixture(t);await f.frame.locator('#asciiWall[data-motion=snow]').waitFor();await f.settings();
+  assert.equal(await f.frame.locator('#artMotionLbl').innerText(),'Animate snowfall');assert.equal(await f.frame.locator('#artReactiveLbl').innerText(),'Melt snow at the cursor');
+  await f.frame.locator('#artMotion').click();const frame=await f.mount();await frame.locator('#asciiWall[data-ready=true]').waitFor({state:'attached'});assert.equal((await f.saved(frame)).ambient,false);assert.equal(await frame.locator('#asciiWall').getAttribute('data-motion'),'still');
+  await f.settings(frame);await frame.locator('.sw[data-t=galaxy]').click();
+  assert.equal(await frame.locator('#artReactive').isDisabled(),true);assert.equal(await frame.locator('#artReactive').getAttribute('aria-checked'),'false');assert.equal(await frame.locator('#artPower').isDisabled(),true);
+  await frame.locator('#artMotion').click();await frame.locator('#shDone').click();await frame.locator('#asciiWall[data-motion=galaxy]').waitFor();
+  await frame.locator('#minBtn').click();assert.equal(await frame.locator('#asciiWall').getAttribute('data-motion'),'still');
+  await frame.locator('#pet').click();await frame.locator('#asciiWall[data-motion=galaxy]').waitFor();
 });

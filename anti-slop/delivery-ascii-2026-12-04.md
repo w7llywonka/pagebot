@@ -2,14 +2,16 @@
 
 The owner requested more detailed ASCII, better cursor reactions, a more complete interface and full-page coverage when useful. This supersedes the previous photographic treatment. The [anti-slop skill](https://github.com/miqdadbadjuber/anti-slop/blob/6437589dbe16b664f2f4e09ec93d66ab3452b3b5/skills/antislop/SKILL.md) remained active during implementation; no new mode or asset approval was needed for the explicitly requested conversion.
 
+The subsequent version 19 request adds continuous autonomous Galaxy motion, removes Galaxy cursor reactivity, and gives Winter falling ASCII snow that melts at the cursor. That explicitly requested ambient motion replaces the earlier idle-only scene policy. A saved animation switch, reduced motion and hidden-view pausing keep it controllable. The layout and design dials remain the same.
+
 Reading this as: a browsing assistant for people reading and working on a page, in a detailed, interactive ASCII phone-app style, dial ENERGY 2 / RHYTHM 2 / MOTION 2. Reasons for color, layout, typography, spacing, surfaces, artwork and motion are in [DESIGN.md](../DESIGN.md).
 
 ## Verification and limits
 
 - `npm test`: 98 passed; 17 PostgreSQL integration cases skipped because no test database is configured.
-- `npm run test:browser`: 265 passed, zero failures or skips, including full-page persistence/minimizing, screenshot-state separation, ASCII reactivity, saved controls, high-density budgets and legacy-host behavior.
+- `npm run test:browser`: 270 passed, zero failures or skips. Weather tests cover autonomous motion, pixel-level cursor independence, visible melting at a stationary cursor, pausing, saved controls and cleanup, alongside the existing feature regressions.
 - Shared-renderer compilation and encoded-bookmark consistency checks passed; the bookmark is 62,195 encoded bytes against the 65,536-byte limit in the test.
-- The measured HTML is 558,605 bytes, Brotli 129,413 bytes and gzip 159,911 bytes. These are file-size measurements; Lighthouse and field Web Vitals were not measured.
+- The measured version 19 HTML is 564,721 bytes, Brotli 130,865 bytes and gzip 161,736 bytes. These are file-size measurements; Lighthouse and field Web Vitals were not measured.
 - Native unpacked-extension installation is unavailable in managed Chromium. The packaged bridge and page helper run in the real browser, including a host whose CSP blocks images; native API behavior uses runtime fixtures. Live model and database behavior is represented by fixtures here.
 
 ## Recorded interaction checks
@@ -19,7 +21,9 @@ Reading this as: a browsing assistant for people reading and working on a page, 
 | Winter, Galaxy, Cat, Clear | Theme-wide colors apply and save; theme previews draw actual ASCII. Palette, keyboard and responsive checks remain in `widget-palette`, `widget-settings`, `widget-redesign` and `widget-phone`. |
 | Artwork selector, upload, removal | References decode offscreen into characters; custom reference data saves locally and survives a fresh frame. The upload button opens its real chooser. Invalid files/storage show feedback. `widget-phone`. |
 | Character detail | Standard, Fine and Ultra save; switching Ultra to Standard measurably reduces character columns. `widget-phone`. |
-| Cursor reactions, strength | Save across a new frame; the switch disables the strength control. Moving or clicking changes actual canvas pixels and settles; idle frame counts stop. `widget-phone`. |
+| Galaxy motion and cursor independence | At a controlled clock, two actual canvases remain pixel-identical even when only one receives real-pointer, click and action-cursor input. Their pixels change autonomously over time. `widget-phone`. |
+| Winter snowfall and melting | Actual snow glyph positions advance; a stationary cursor intercepts a later falling flake. The flake becomes a fading dot and disappears, without moving the forest. `widget-phone`. |
+| Animation and cursor controls | Ambient on/off saves across a fresh frame. Snow can keep falling with melting disabled. Galaxy's cursor and strength controls stay off/unavailable. Cat's short glyph reactions still settle while idle. `widget-phone`. |
 | Reduced motion, hidden state, settings overlays | Effects remain still or pause; the original minimized pet takes over without a scene loop. `widget-phone`, `widget-pet`, `widget-startup`. |
 | Wide/high-density scene | Backing store remains at most two million pixels and columns stay within the budget. `widget-phone`. |
 | ASCII Cat | Its visible canvas reports character rendering with over 500 sampled glyphs. Gaze, clicks, input and scroll react; clicks pass through to page controls. Size, visibility and reactions save. `widget-phone`. |
@@ -69,13 +73,13 @@ Each PASS is scoped to this shared-interface update and backed by the source, in
 - R-12 PASS: the host panel and menus retain separation where needed; ordinary reading and control surfaces stay grounded.
 - R-13 PASS: reactivity displaces/recolors glyphs rather than adding looping colored glows; focus rings remain functional.
 - R-14 PASS: prompts remain task rows and settings group related controls; theme previews are relevant artwork choices, not filler cards.
-- R-19 PASS: movement responds to real pointer/click/action activity, settles within 720 ms and stops while idle/hidden/disabled; reduced motion is covered.
+- R-19 PASS: the owner explicitly requested ambient Galaxy motion and snowfall. These have saved pause controls, reduced-motion support, frame/particle budgets and hidden-view pausing; Galaxy ignores cursor input and Cat's brief reactions still settle.
 - R-22 PASS: the ASCII cat is connected directly to the requested reference and companion role; no generic decorative illustration was added.
 
 ### Liveliness
 
 - Dials PASS: ENERGY 2 / RHYTHM 2 / MOTION 2 are explicit in the Design Read and DESIGN.md.
-- Consistency PASS: detailed art adds character while the steady phone controls and brief event-driven reactions keep the stated balance.
+- Consistency PASS: detailed art, slow Galaxy drift and small falling characters add theme-specific personality while controls and reading surfaces remain steady.
 - Focal point PASS: the welcome question leads the empty conversation, replies lead an active conversation and the selected category leads settings.
 - Whitespace PASS: scene space separates art from the welcome; full-page mode gives art and conversation separate areas rather than filling the reading column with texture.
 - Accent PASS: each theme has one deliberate action/selection accent and related art ink; ordinary labels keep neutral foregrounds.
