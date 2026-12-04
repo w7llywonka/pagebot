@@ -14,7 +14,7 @@ let browser;
 before(async () => { if (chromium) browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] }); });
 after(async () => { await browser?.close(); });
 
-async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced = false, dpr = 1, bookmark = 17 } = {}) {
+async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced = false, dpr = 1, bookmark = 18 } = {}) {
   const context = await browser.newContext({ viewport: { width: Math.max(1000, width + 80), height: 900 }, deviceScaleFactor: dpr, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   context.setDefaultTimeout(6000);
   const state = { errors: [], acts: [], requests: [], prefs: { theme, model: 'haiku', web: false, actions: true } };
@@ -42,7 +42,7 @@ async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced =
     if (url.pathname.startsWith('/assets/')) return fulfillAsset(route);
     if (url.pathname === '/widget') return route.fulfill({ contentType: 'text/html', body: widget });
     state.requests.push(url.pathname);
-    if (url.pathname === '/api/boot') return json({ version: 17, authed: true, who: 'user', theme: state.prefs.theme, lockMinutes: 0, user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true }, prefs: state.prefs, models: [{ key: 'haiku', label: 'Haiku' }], limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 } });
+    if (url.pathname === '/api/boot') return json({ version: 18, authed: true, who: 'user', theme: state.prefs.theme, lockMinutes: 0, user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true }, prefs: state.prefs, models: [{ key: 'haiku', label: 'Haiku' }], limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 } });
     if (url.pathname === '/api/prefs') { Object.assign(state.prefs, req.postDataJSON()); return json({ prefs: state.prefs, limits: { maxTokens: 2048 } }); }
     if (url.pathname === '/api/chat/act') { state.acts.push(req.postDataJSON()); return json({ ok: true }); }
     if (url.pathname === '/api/site-memory') return json({ memories: [] });
@@ -86,9 +86,9 @@ for (const width of [300, 390, 720]) browserTest(`phone appearance fits ${width}
       const pane = document.querySelector('#sbody');
       const header = document.querySelector('header');
       const targets = [...document.querySelectorAll('header button, #cat-appearance button, #cat-appearance select, #cat-appearance input[type=color]')].filter(e => e.getClientRects().length && !e.hidden && getComputedStyle(e).display !== 'none').map(e => ({id:e.id || e.className, w:e.getBoundingClientRect().width, h:e.getBoundingClientRect().height}));
-      return { theme: document.documentElement.dataset.theme, header: q('header').backgroundColor, button: q('#sendBtn').backgroundColor, settings: q('#sheet').backgroundColor, card: q('#wallpaperSec .card').backgroundColor, blur: q('#wallpaperImage').filter, overflow: pane.scrollWidth - pane.clientWidth, headerOverflow:header.scrollWidth-header.clientWidth, small:targets.filter(r => r.w < 43.5 || r.h < 43.5) };
+      return { theme: document.documentElement.dataset.theme, header: q('header').backgroundColor, button: q('#sendBtn').backgroundColor, settings: q('#sheet').backgroundColor, card: q('#wallpaperSec .card').backgroundColor, blur: q('#asciiWall').filter, overflow: pane.scrollWidth - pane.clientWidth, headerOverflow:header.scrollWidth-header.clientWidth, small:targets.filter(r => r.w < 43.5 || r.h < 43.5) };
     });
-    assert.equal(actual.theme, theme); assert.ok(actual.overflow <= 1, JSON.stringify(actual)); assert.equal(actual.blur, 'blur(2px)'); colors.push(actual);
+    assert.equal(actual.theme, theme); assert.ok(actual.overflow <= 1, JSON.stringify(actual)); assert.equal(actual.blur, 'blur(0px)'); colors.push(actual);
     assert.ok(actual.headerOverflow <= 1, JSON.stringify(actual)); assert.deepEqual(actual.small, []);
   }
   for (const key of ['header', 'button', 'settings', 'card']) assert.notEqual(colors[0][key], colors[1][key], key + ' follows theme');
@@ -116,7 +116,7 @@ browserTest('custom wallpaper is decoded, bounded and saved locally; removing it
   const encoded = await f.frame.evaluate(() => { const c=document.createElement('canvas'); c.width=c.height=24; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,24,12); return c.toDataURL('image/png').split(',')[1]; });
   const choosing = f.page.waitForEvent('filechooser'); await f.frame.locator('#wallpaperUpload').click();
   await (await choosing).setFiles({name:'custom.png',mimeType:'image/png',buffer:Buffer.from(encoded,'base64')});
-  await f.frame.locator('#wallpaperStatus').filter({ hasText: 'Your wallpaper is saved' }).waitFor();
+  await f.frame.locator('#wallpaperStatus').filter({ hasText: 'Your ASCII reference is saved' }).waitFor();
   const before = await f.saved(); assert.equal(before.wallpaper, 'custom'); assert.match(before.image, /^data:image\/jpeg;base64,/); assert.ok(before.image.length <= 1200000);
   assert.ok(!f.state.requests.some(p => /wallpaper|upload/.test(p)), 'picture never leaves the browser');
   const frame = await f.mount(); assert.equal((await f.saved(frame)).image, before.image); await f.settings(frame);
@@ -142,7 +142,7 @@ browserTest('reset restores appearance and companions while preserving session a
   await f.frame.locator('.msg.bot .meta').waitFor(); await f.settings();
   await f.frame.locator('#fontChoice').selectOption('serif'); await f.frame.locator('#cursorTog').click();
   await f.frame.locator('#appearanceReset').click();
-  const a = await f.saved(); assert.equal(a.font, 'inter'); assert.equal(a.blur, 2); assert.equal(a.cursor, true); assert.equal(a.image, null);
+  const a = await f.saved(); assert.equal(a.font, 'inter'); assert.equal(a.blur, 0); assert.equal(a.cursor, true); assert.equal(a.image, null);
   assert.equal(await f.frame.evaluate(() => localStorage.getItem('pb_token')), 'test-session'); assert.equal(await f.frame.evaluate(() => localStorage.getItem('pb_companion')), null);
   await f.frame.locator('#shDone').click(); assert.match(await f.frame.locator('.msg.bot').innerText(), /Keep this conversation/);
 });
@@ -177,30 +177,37 @@ browserTest('disabling the cursor persists and no cursor appears during subseque
   await f.frame.waitForTimeout(100); assert.equal(await f.frame.locator('#botCursor.active').count(), 0); assert.equal((await f.saved()).cursor, false);
 });
 
-browserTest('photo wallpaper is decoded, stays still near the pointer, and hides with the minimized panel', async t => {
+browserTest('fine ASCII reacts to the pointer and clicks, settles while idle, and pauses when minimized', async t => {
   const f = await fixture(t);
-  await f.frame.waitForFunction(() => document.querySelector('#wallpaperImage').naturalWidth === 720);
-  const before = await f.frame.locator('#wallpaperImage').evaluate(e => getComputedStyle(e).transform);
+  await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.ready === 'true');
+  const hash = () => f.frame.locator('#asciiWall').evaluate(c => { const p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let sum=0;for(let i=0;i<p.length;i++)sum=(sum+p[i])>>>0;return sum; });
+  const before = await hash();
   await f.frame.evaluate(() => document.dispatchEvent(new PointerEvent('pointermove', { clientX: 90, clientY: 140, bubbles: true })));
-  assert.equal(await f.frame.locator('#wallpaperImage').evaluate(e => getComputedStyle(e).transform), before);
-  assert.equal(await f.frame.locator('#wallpaper canvas').count(), 0);
+  await f.frame.locator('#asciiWall[data-reacting=true]').waitFor();
+  assert.notEqual(await hash(), before, 'actual character pixels move');
+  await f.frame.locator('#asciiWall[data-reacting=false]').waitFor();
+  const frames = await f.frame.locator('#asciiWall').getAttribute('data-frames'); await f.frame.waitForTimeout(150);
+  assert.equal(await f.frame.locator('#asciiWall').getAttribute('data-frames'), frames, 'no idle redraw loop');
+  await f.frame.evaluate(() => document.dispatchEvent(new MouseEvent('click', {clientX:120,clientY:150,bubbles:true})));
+  await f.frame.locator('#asciiWall[data-reacting=true]').waitFor();
   await f.frame.locator('#minBtn').click();
   assert.equal(await f.frame.locator('#wallpaper').isVisible(), false);
+  assert.equal(await f.frame.locator('#asciiWall').getAttribute('data-reacting'), 'false');
   await f.frame.locator('#pet').click();
-  assert.equal(await f.frame.locator('#wallpaperImage').isVisible(), true);
+  assert.equal(await f.frame.locator('#asciiWall').isVisible(), true);
 });
 
-browserTest('wallpaper preferences follow other open panels and a plain background removes the photo', async t => {
+browserTest('ASCII preferences follow other open panels and a plain background clears the art', async t => {
   const f = await fixture(t, { reduced: true });
   const second = await f.context.newPage(), frame = await f.mount(second);
   await f.settings(); await f.frame.locator('#wallpaperPreset').selectOption('nebula');
-  await frame.waitForFunction(() => document.documentElement.dataset.wallpaper === 'nebula' && document.querySelector('#wallpaperImage').naturalWidth === 717);
+  await frame.waitForFunction(() => document.documentElement.dataset.wallpaper === 'nebula' && document.querySelector('#asciiWall').dataset.art === 'nebula' && document.querySelector('#asciiWall').dataset.ready === 'true');
   assert.equal((await f.saved(frame)).wallpaper, 'nebula');
   await f.frame.locator('#wallpaperPreset').selectOption('none');
-  await frame.locator('#wallpaperImage').waitFor({ state: 'hidden' });
+  await frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.art === 'none');
 });
 
-browserTest('retired uploaded text art falls back to a photo without losing the other saved preferences', async t => {
+browserTest('unrecoverable legacy uploads fall back to the reference scene without losing other preferences', async t => {
   const old = {wallpaper: 'custom', art: {cols: 16, lines: ['################']}, font: 'serif', size: 18, cursor: false};
   const f = await fixture(t, {store: {[KEY]: JSON.stringify(old)}}); await f.settings();
   assert.equal(await f.frame.locator('#wallpaperPreset').inputValue(), 'theme');
@@ -210,12 +217,12 @@ browserTest('retired uploaded text art falls back to a photo without losing the 
   assert.equal((await f.saved()).image, null); assert.equal('art' in await f.saved(), false);
 });
 
-browserTest('Clear keeps its transparent background while the picker previews the supplied photographs', async t => {
+browserTest('Clear keeps its transparent background while the picker previews the actual ASCII scenes', async t => {
   const f = await fixture(t, { theme: 'clear' }); await f.settings();
   assert.equal(await f.frame.locator('#wallpaper').isVisible(), false);
   await f.frame.waitForFunction(() => {
-    const image = document.querySelector('.sw[data-t=winter] img');
-    return image.complete && image.naturalWidth === 720;
+    const canvas = document.querySelector('.sw[data-t=winter] canvas');
+    return canvas.dataset.ready === 'true' && canvas.width > 100;
   });
 });
 
@@ -224,6 +231,8 @@ browserTest('Cat follows and looks at the cursor on the actual page, then reacts
   await f.page.mouse.move(70, 130);
   await f.page.locator('#__pagebot_cat').waitFor({ state: 'visible' });
   assert.equal(await f.page.locator('#__pagebot_cat').getAttribute('data-portrait'), 'true');
+  assert.equal(await f.page.locator('#__pagebot_cat').getAttribute('data-render'), 'ascii');
+  assert.ok(+(await f.page.locator('#__pagebot_cat').getAttribute('data-glyphs')) > 500);
   await f.page.mouse.move(71, 131);
   await f.page.waitForFunction(() => document.querySelector('#__pagebot_cat').getBoundingClientRect().x < 200);
   const first = await f.page.locator('#__pagebot_cat').boundingBox();
@@ -274,4 +283,76 @@ browserTest('Cat is paused while the original minimized pet is active and after 
   await f.frame.locator('#closeBtn').click();
   await f.page.locator('#__pagebot_cat').waitFor({ state: 'detached' });
   assert.equal(await f.frame.locator('#catCompanion').count(), 0);
+});
+
+browserTest('ASCII detail, strength and pause controls persist; reduced motion and overlays stop effects', async t => {
+  const f = await fixture(t); await f.settings();
+  await f.frame.locator('#artDetail').selectOption('ultra');
+  await f.frame.locator('#artPower').evaluate(e => {e.value='80';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await f.frame.locator('#artReactive').click();
+  assert.equal(await f.frame.locator('#artPower').isDisabled(), true);
+  const frame = await f.mount();
+  await frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.ready === 'true');
+  const a = await f.saved(frame); assert.equal(a.detail,'ultra');assert.equal(a.power,80);assert.equal(a.reactive,false);
+  const ultra = +(await frame.locator('#asciiWall').getAttribute('data-cols'));
+  await frame.evaluate(() => document.dispatchEvent(new PointerEvent('pointermove',{clientX:100,clientY:160,bubbles:true})));
+  await frame.waitForTimeout(80); assert.equal(await frame.locator('#asciiWall').getAttribute('data-reacting'),'false');
+  await f.settings(frame); await frame.locator('#artDetail').selectOption('standard'); await frame.locator('#artReactive').click();
+  await frame.locator('#shDone').click();
+  await frame.waitForFunction(cols => +document.querySelector('#asciiWall').dataset.cols < cols, ultra);
+  await frame.evaluate(() => document.dispatchEvent(new PointerEvent('pointermove',{clientX:100,clientY:160,bubbles:true})));
+  await frame.locator('#asciiWall[data-reacting=true]').waitFor();
+  await f.settings(frame); await frame.locator('#asciiWall[data-reacting=false]').waitFor({state:'attached'});
+  const at = await frame.locator('#asciiWall').getAttribute('data-frames'); await frame.waitForTimeout(100);
+  assert.equal(await frame.locator('#asciiWall').getAttribute('data-frames'),at);
+  const reduced = await fixture(t,{reduced:true});
+  await reduced.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.ready === 'true');
+  await reduced.frame.evaluate(() => document.dispatchEvent(new PointerEvent('pointermove',{clientX:100,clientY:160,bubbles:true})));
+  assert.equal(await reduced.frame.locator('#asciiWall').getAttribute('data-reacting'),'false');
+});
+
+browserTest('full-page view preserves floating size, persists, minimizes, and stays separate from screenshot selection', async t => {
+  const f = await fixture(t,{width:720}); await f.page.setViewportSize({width:1440,height:1000});
+  const original = await f.page.locator('#__pagebot').boundingBox();
+  await f.frame.locator('#expandBtn').click();
+  await f.page.waitForFunction(() => window.__pb.expanded === 1 && document.querySelector('#__pagebot').clientWidth === innerWidth);
+  assert.equal(await f.frame.evaluate(() => localStorage.getItem('pb_expanded')),'1');
+  const full = await f.page.locator('#__pagebot').boundingBox(); assert.equal(full.x,0);assert.equal(full.y,0);assert.equal(full.width,1440);assert.equal(full.height,1000);
+  const layout = await f.frame.evaluate(() => ({art:document.querySelector('#wallpaper').getBoundingClientRect().right,input:document.querySelector('.box').getBoundingClientRect().left,overflow:document.documentElement.scrollWidth-innerWidth}));
+  assert.ok(layout.art < layout.input && layout.art > 600, JSON.stringify(layout));assert.ok(layout.overflow <= 1);
+  await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.ready === 'true');
+  assert.ok(await f.frame.locator('#asciiWall').evaluate(c => c.width * c.height <= 2000000));
+  if (process.env.PAGEBOT_CAPTURE_PREVIEWS === '1') await f.page.screenshot({path:new URL('../docs/previews/full-page.png',import.meta.url).pathname});
+  await f.frame.locator('#minBtn').click(); await f.frame.locator('#pet').waitFor({state:'visible'});
+  await f.page.waitForFunction(() => window.__pb.min === 1 && document.querySelector('#__pagebot').getBoundingClientRect().width < 400);
+  assert.ok((await f.page.locator('#__pagebot').boundingBox()).width < 400);
+  await f.frame.locator('#pet').click();
+  await f.page.waitForFunction(() => document.querySelector('#__pagebot').clientWidth === innerWidth);
+  await f.frame.evaluate(() => parent.postMessage({type:'full',on:true},'*'));
+  await f.page.waitForFunction(() => window.__pb.full === 1);
+  await f.frame.evaluate(() => {parent.postMessage({type:'full',on:false},'*');parent.postMessage({type:'show'},'*');});
+  await f.page.waitForFunction(() => window.__pb.full === 0 && window.__pb.expanded === 1 && document.querySelector('#__pagebot').style.visibility === 'visible');
+  const frame = await f.mount(); await frame.locator('body.expanded').waitFor({state:'attached'});
+  await f.page.waitForFunction(() => document.querySelector('#__pagebot').clientWidth === innerWidth);
+  await frame.locator('#expandBtn').click();
+  await f.page.waitForFunction(w => Math.abs(document.querySelector('#__pagebot').getBoundingClientRect().width-w) < 1, original.width);
+  assert.equal(await frame.evaluate(() => localStorage.getItem('pb_expanded')),null);
+  assert.equal(await frame.locator('#expandBtn').getAttribute('aria-pressed'),'false');
+  await f.settings(frame); await frame.locator('#expandTog').click(); await frame.locator('#dockTog').click();
+  await f.page.waitForFunction(() => window.__pb.expanded === 0 && window.__pb.dock === 1);
+});
+
+browserTest('older bookmarks receive ASCII locally without the previous raster cat or an unavailable full-page control', async t => {
+  const f = await fixture(t,{theme:'cat',bookmark:17}); await f.frame.locator('#q').click();
+  await f.frame.locator('#catCompanion[data-render=ascii]').waitFor({state:'visible'});
+  assert.equal(await f.page.locator('#__pagebot_cat').count(),0);
+  assert.equal(await f.frame.locator('#expandBtn').isVisible(),false);
+  await f.settings();assert.equal(await f.frame.locator('#expandRow').isVisible(),false);
+});
+
+browserTest('high-density wide ASCII scenes stay within the backing-store and character budgets', async t => {
+  const f = await fixture(t,{width:1800,dpr:3});
+  await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.ready === 'true');
+  const result = await f.frame.locator('#asciiWall').evaluate(c => ({pixels:c.width*c.height, cols:+c.dataset.cols}));
+  assert.ok(result.pixels <= 2000000,JSON.stringify(result)); assert.ok(result.cols <= 280,JSON.stringify(result));
 });

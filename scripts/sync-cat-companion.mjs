@@ -1,15 +1,17 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { createCatCompanion } from '../lib/cat-companion.js';
+import { createAsciiScene } from '../lib/ascii-scene.js';
 import { minify } from 'terser';
 
 const root = new URL('../', import.meta.url), source = createCatCompanion.toString();
 const compact = (await minify('var Cat=' + source, { compress: true, mangle: true, format: { comments: false } })).code.replace(/^var Cat=/, '').replace(/;$/, '');
-for (const [path, text] of [
-  ['bookmarklet.js', 'P.catMake=' + compact + ';'],
-  ['public/widget.html', source],
+for (const [path, text, kind] of [
+  ['bookmarklet.js', 'P.catMake=' + compact + ';', 'CAT COMPANION'],
+  ['public/widget.html', source, 'CAT COMPANION'],
+  ['public/widget.html', createAsciiScene.toString(), 'ASCII SCENE'],
 ]) {
   const file = new URL(path, root), before = await readFile(file, 'utf8');
-  const start = '/* BEGIN SHARED CAT COMPANION */', end = '/* END SHARED CAT COMPANION */';
+  const start = '/* BEGIN SHARED ' + kind + ' */', end = '/* END SHARED ' + kind + ' */';
   if (!before.includes(start) || !before.includes(end)) throw new Error('Missing cat companion boundaries: ' + path);
   const a = before.indexOf(start) + start.length, b = before.indexOf(end, a);
   const after = before.slice(0, a) + '\n' + text + '\n' + before.slice(b);

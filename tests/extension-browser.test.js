@@ -25,7 +25,7 @@ const paragraph = 'A real article paragraph. ' + 'The complete argument is usefu
 const host = `<!doctype html><html><head><title>Reading fixture</title><style>body{margin:0;padding:20px;background:#e8f0e3;font:16px sans-serif}input{display:block;margin:12px 0}</style></head><body>
 <h1>Reading fixture</h1><p id="article">${paragraph}</p><label for="email">Email</label><input id="email" value="before@example.test"><label for="password">Password</label><input id="password" type="password" value="private-password"><input id="file" type="file"><button id="continue">Continue</button></body></html>`;
 const boot = {
-  authed: true, who: 'user', version: 17, theme: 'winter', lockMinutes: 0,
+  authed: true, who: 'user', version: 18, theme: 'winter', lockMinutes: 0,
   user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true, passcode: false },
   prefs: { theme: 'winter', model: 'haiku', web: false, actions: true, actionsAuto: false },
   limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 }, models: [{ key: 'haiku', label: 'Haiku' }],
@@ -42,7 +42,7 @@ before(async () => {
       res.setHeader('Content-Security-Policy', `default-src 'self'; script-src ${scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors * chrome-extension:`);
       res.setHeader('Content-Type', 'text/html'); return res.end(widget);
     }
-    if (url.pathname === '/config.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end('globalThis.PAGEBOT_CONFIG=' + JSON.stringify({ origin, version: 17 }) + ';'); }
+    if (url.pathname === '/config.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end('globalThis.PAGEBOT_CONFIG=' + JSON.stringify({ origin, version: 18 }) + ';'); }
     const filename = url.pathname.slice(1);
     if (files[filename]) { res.setHeader('Content-Type', filename.endsWith('.js') ? 'text/javascript' : filename.endsWith('.css') ? 'text/css' : 'text/html'); return res.end(files[filename]); }
     res.statusCode = 404; res.end();
@@ -176,6 +176,7 @@ browserTest('Cat themes the packaged extension header and provides the same refe
   assert.equal(await f.frame.locator('#catCompanion').evaluate(e => getComputedStyle(e).pointerEvents), 'none');
   await f.frame.evaluate(() => document.dispatchEvent(new Event('pointerleave')));
   await f.page.locator('#__pagebot_cat[data-portrait=true]').waitFor({state: 'visible'});
+  assert.equal(await f.page.locator('#__pagebot_cat').getAttribute('data-render'),'ascii');
   const uploads = () => f.state.calls.filter(c => c.type === 'tool' && c.payload?.name === 'cat' && c.payload.input?.art);
   assert.equal(uploads().length, 1);
   assert.equal(uploads()[0].payload.input.art.pixels.length, 49152);

@@ -19,7 +19,7 @@ const PUB = path.join(__dirname, 'public');
 const PORT = process.env.PORT || 3000;
 // pagebot's version. It's written into the bookmark people drag from the homepage, so raise it by one to release an
 // update: panels opened from an older bookmark then send people to the homepage to drag the new one.
-const VERSION = 17; // 17: photographic themes, quieter phone interface and reference-cat bitmap companion; 15: appearance settings and action cursor; 14: preserve complete page paragraphs; 13: minimized companion pets; 12: browser page tools; 11: viewport-relative size; 10: stricter page-action checks.
+const VERSION = 18; // 18: detailed reactive ASCII scenes, reference-cat character rendering and reversible full-page view; 17: quieter phone interface; 15: appearance settings and action cursor; 14: complete page paragraphs; 13: minimized pets; 12: browser page tools; 11: viewport-relative size; 10: stricter page-action checks.
 // Claude's web search tool versions differ per model.
 const MODELS = {
   haiku: { id: process.env.HAIKU_MODEL || process.env.MODEL || 'claude-haiku-5-5', label: 'Haiku 5.5', search: 'web_search_20250305' },

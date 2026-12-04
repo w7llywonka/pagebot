@@ -64,6 +64,7 @@
   if (hostV >= 2 && pos) m.pos = pos; // (2: a bookmark that can move the panel; 7: one that can resize and dock it; 11: one that sizes it itself)
   if (hostV >= 7 && size && size.w > 0 && size.h > 0) m.size = size; else if (old) m.size = { w: old.w, h: old.h }; else if (hostV < 11) m.size = { w: 400, h: 600 };
   if (hostV >= 7) { m.dock = E.dock; if (E.dockW) m.dw = E.dockW; else if (old) m.dw = old.dw; }
+  if (hostV >= 18) m.expand = get('pb_expanded') === '1';
   if (!embedded || !window.MutationObserver) return; // the pop-up window and /chat: the main script says 'ready'
   E.hear = function (e) { if (e.source === parent) E.heard.push(e); };
   addEventListener('message', E.hear);
@@ -1546,8 +1547,8 @@ kbd{border-radius:8px;border-color:var(--line);background:var(--tint)}
 </style>
 <style id="phone">
 @font-face{font-family:Inter;src:url('/assets/inter-latin.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
-/* Photographic atmosphere, quiet reading surfaces, and one accent at the point of action. */
-:root{--font:Inter,ui-sans-serif,system-ui,sans-serif;--display:var(--font);--base-size:14px;--text-scale:1;--wall-dim:.18;--wall-blur:2px;--surface-alpha:.97;--r-sm:8px;--r-md:10px;--r-lg:12px;--r-xl:18px;--hd:60px;--gut:max(clamp(18px,5.7vw,32px),calc((100vw - var(--col))/2));
+/* Detailed character art supplies the atmosphere; quiet surfaces protect reading and controls. */
+:root{--font:Inter,ui-sans-serif,system-ui,sans-serif;--display:var(--font);--base-size:14px;--text-scale:1;--wall-dim:.12;--wall-blur:0px;--surface-alpha:.97;--r-sm:8px;--r-md:10px;--r-lg:12px;--r-xl:18px;--hd:60px;--gut:max(clamp(18px,5.7vw,32px),calc((100vw - var(--col))/2));
   color-scheme:light;--bg:#e8eff2;--panel:#f6f9fa;--tint:#dee8ed;--user:#d3e2ea;--code:#e1e9ed;--chip-on:#d1e0e7;--line:#c2d1d9;--edge:#647d8b;--text:#233b48;--muted:#49616e;--accent:#355c72;--on-accent:#ffffff;--err:#982e32;--warn:#754808;--err-tint:#f8e3e3;--warn-tint:#f5ead7;--focus:#355c72;--pop:var(--panel);--lift:none;--ring:0 0 0 2px color-mix(in srgb,var(--accent) 20%,transparent)}
 :root[data-theme=winter]{color-scheme:light;--bg:#e8eff2;--panel:#f6f9fa;--tint:#dee8ed;--user:#d3e2ea;--code:#e1e9ed;--chip-on:#d1e0e7;--line:#c2d1d9;--edge:#647d8b;--text:#233b48;--muted:#49616e;--accent:#355c72;--on-accent:#ffffff;--err:#982e32;--warn:#754808;--err-tint:#f8e3e3;--warn-tint:#f5ead7;--focus:#355c72;--pop:var(--panel)}
 :root[data-theme=galaxy]{color-scheme:dark;--bg:#15131e;--panel:#211e2b;--tint:#2c2738;--user:#383044;--code:#110f19;--chip-on:#3c3349;--line:#484050;--edge:#9b8eab;--text:#f2eef7;--muted:#c5bbd1;--accent:#c8b3e0;--on-accent:#23172f;--err:#f4b5bd;--warn:#e8ceaa;--err-tint:#402930;--warn-tint:#3b3124;--focus:#c8b3e0;--pop:var(--panel)}
@@ -1561,11 +1562,9 @@ button:not(:disabled):active{transform:translateY(1px)}
 button:disabled{opacity:.5}
 :root:not([data-theme=clear]) body{background:transparent}
 #wallpaper{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:var(--bg)}
-#wallpaperImage{display:block;width:100%;height:100%;object-fit:cover;object-position:center 38%;filter:blur(var(--wall-blur));transform:scale(1.04)}
-#wallpaperImage[hidden]{display:none}
+#asciiWall{display:block;width:100%;height:100%;filter:blur(calc(var(--wall-blur) * .04))}
 #wallpaper::before{content:"";position:absolute;inset:0;z-index:1;background:rgb(0 0 0 / var(--wall-dim))}
-#wallpaper::after{content:"";position:absolute;inset:0;z-index:2;background:linear-gradient(to bottom,color-mix(in srgb,var(--bg) 8%,transparent),color-mix(in srgb,var(--bg) 30%,transparent) 18%,var(--bg) 43%)}
-:root[data-wallpaper=cat] #wallpaperImage{position:absolute;top:70px;object-fit:contain;object-position:center;width:100%;height:29%;filter:blur(calc(var(--wall-blur) * .25));transform:none}
+#wallpaper::after{content:"";position:absolute;inset:0;z-index:2;background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg) 12%,transparent) 20%,var(--bg) 48%)}
 :root[data-wallpaper=cat] #wallpaper::before{background:color-mix(in srgb,var(--bg) calc(var(--wall-dim) * 100%),transparent)}
 :root[data-wallpaper=cat] #wallpaper::after{background:linear-gradient(to bottom,transparent 18%,var(--bg) 42%)}
 :root[data-theme=clear] #wallpaper{display:none}
@@ -1584,7 +1583,7 @@ header{background:var(--panel);border:0;box-shadow:none;gap:2px;padding-inline:2
 .buddy{width:52px;height:52px;background:none;border-radius:0;padding:0;overflow:visible}
 .buddy canvas{width:48px!important;height:48px!important}
 :root[data-theme=cat] .hello .buddy{display:none}
-:root[data-wallpaper=cat] body:has(#catCompanion[data-visible=true]) #wallpaperImage{visibility:hidden}
+:root[data-wallpaper=cat] body:has(#catCompanion[data-visible=true]) #asciiWall{visibility:hidden}
 .starters{display:flex;flex-direction:column;gap:0;margin-top:20px;border-top:1px solid var(--line)}
 .starters button{display:grid;grid-template-columns:1fr;gap:0;min-height:44px;padding:12px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;transform:none}
 .starters button:hover{background:var(--tint);transform:none;border-bottom:1px solid var(--line);padding-inline:10px}
@@ -1614,8 +1613,8 @@ header{background:var(--panel);border:0;box-shadow:none;gap:2px;padding-inline:2
 #sheet .sec{margin-bottom:26px}#sheet .row{padding-block:15px}
 #sheet .themes{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 #sheet .sw{padding:4px;border-radius:10px;background:var(--panel)}#sheet .sw .pv{height:100px;border-radius:7px;overflow:hidden;background-size:cover;background-position:center}
-#sheet .sw .pv img{width:100%;height:100%;object-fit:cover;display:block}
-#sheet .sw[data-t=cat] .pv{background:#eeebe6}#sheet .sw[data-t=cat] .pv img{object-fit:contain}
+#sheet .sw .pv canvas{width:100%;height:100%;display:block;position:absolute;inset:0}
+#sheet .sw[data-t=winter] .pv{background:#e8eff2}#sheet .sw[data-t=galaxy] .pv{background:#15131e}#sheet .sw[data-t=cat] .pv{background:#eeebe6}
 #sheet .sw[data-t=clear] .pv{background:repeating-conic-gradient(#213543 0 25%,#172631 0 50%) 0 0/12px 12px}
 #sheet .sw .nm{font-size:calc(12px * var(--text-scale));padding-top:7px}#sheet .sw .ds{font-size:calc(11px * var(--text-scale));line-height:1.35}
 #sheet .sw .pv :is(i,u,b){display:none}
@@ -1652,6 +1651,15 @@ body.min #botCursor,body.min #wallpaper{display:none!important}
 @media(min-width:620px){header .ib.words{height:44px;border-radius:8px;background:transparent}#composer{padding-inline:20px}.empty{margin-bottom:18px}.starters{display:flex;flex-direction:row;flex-wrap:wrap;gap:8px;border:0}.starters button{padding:10px 14px;border:1px solid var(--line);border-radius:8px}.starters button:hover{padding:10px 14px;border:1px solid var(--edge)}}
 @media(max-width:559.98px){#sheet .sw .pv{height:88px}.hello{align-items:flex-start}.hello .buddy{order:2;margin-left:auto}.empty b{font-size:calc(27px * var(--text-scale))}}
 @media(max-width:360px){header{padding-inline:12px 4px}.ib{width:44px}.title{font-size:14px}#log{padding-inline:18px}#composer{padding-inline:12px}.hello .buddy{display:none}#sheet .sw .ds{display:none}.companion-choice{font-size:11px}}
+body.expanded .grip{display:none}#expandBtn[aria-pressed=true]{background:var(--tint)}
+@media(max-width:619px){#expandBtn{display:none}}
+@media(min-width:1000px){
+  :root:not([data-theme=clear]):not([data-wallpaper=none]) body.expanded:not(.min) #wallpaper{top:var(--hd);right:48%}
+  :root:not([data-theme=clear]):not([data-wallpaper=none]) body.expanded:not(.min) #wallpaper::after{background:linear-gradient(to right,transparent 65%,var(--bg))}
+  :root:not([data-theme=clear]):not([data-wallpaper=none]) body.expanded:not(.min) #log{margin-left:52%;padding:32px;--gut:32px}
+  :root:not([data-theme=clear]):not([data-wallpaper=none]) body.expanded:not(.min) #composer{margin-left:52%;margin-right:0;width:48%;max-width:none;padding-inline:28px}
+  :root:not([data-theme=clear]):not([data-wallpaper=none]) body.expanded:not(.min) .empty{margin:auto 0;max-width:600px}
+}
 @media(max-height:600px){.empty{margin:auto;padding-top:10px}.empty b{font-size:calc(23px * var(--text-scale))}.empty p{margin-top:8px}.starters{margin-top:10px}.starters button{padding-block:8px}#log{padding-block:12px}}
 :root.calm #botCursor{transition:none;transition-property:none!important}:root.calm #botCursor *{animation:none!important}
 @media(prefers-reduced-motion:reduce){:root:not(.motion-full) #botCursor{transition:none;transition-property:none!important}:root:not(.motion-full) #botCursor *{animation:none!important}}
@@ -1659,7 +1667,7 @@ body.min #botCursor,body.min #wallpaper{display:none!important}
 </style>
 </head>
 <body class="booting" tabindex="-1">
-<div id="wallpaper" aria-hidden="true"><img id="wallpaperImage" src="/assets/wallpapers/winter.jpg" width="720" height="1280" alt="" fetchpriority="high"></div>
+<div id="wallpaper" aria-hidden="true"><canvas id="asciiWall"></canvas></div>
 <div id="botCursor" aria-hidden="true"><svg viewBox="0 0 36 40"><circle class="cursor-ring" cx="11" cy="7" r="9"/><path class="cursor-hand" d="M10 21V6a3 3 0 0 1 6 0v11-3a3 3 0 0 1 6 0v3-1a3 3 0 0 1 6 0v8c0 7-4 11-10 11-5 0-8-3-10-7l-4-6c-2-4 2-6 4-3l2 2Z" fill="currentColor" stroke="#142535" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Pagebot</span></div>
 
 <div id="boot" aria-hidden="true">
@@ -1696,6 +1704,7 @@ body.min #botCursor,body.min #wallpaper{display:none!important}
   <button class="ib words hide-min" id="setBtn" title="Settings" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="lbl">Settings</span></button>
   <button class="ib hide-min" id="lockBtn" title="Lock" hidden><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></button>
   <button class="ib hide-min" id="dockBtn" title="Dock to the side" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+  <button class="ib hide-min" id="expandBtn" type="button" title="Expand to full page" aria-label="Expand to full page" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/></svg></button>
   <button class="ib" id="minBtn" title="Minimize" hidden><svg class="mn" viewBox="0 0 24 24"><path d="M6 12h12"/></svg><svg class="ex" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
   <button class="ib" id="closeBtn" title="Hide (Esc). Your chat stays."><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
 </header>
@@ -1811,12 +1820,15 @@ body.min #botCursor,body.min #wallpaper{display:none!important}
             <div class="themes" id="themes"></div>
             <p class="fine" id="extensionThemeNote" hidden>See-through themes apply to the floating bookmark. This side panel uses a solid background to keep your chat readable.</p>
             <p class="fine" id="glassNote" hidden>To make <span id="glassName">Clear</span> see-through on every site, including dark-mode ones, drag the button from the pagebot homepage to your bookmarks bar again.</p></section>
-          <section class="sec" id="wallpaperSec"><h3>Wallpaper &amp; surfaces</h3>
+          <section class="sec" id="wallpaperSec"><h3>ASCII artwork &amp; surfaces</h3>
             <div class="card appearance-fields">
-              <div class="field"><label for="wallpaperPreset">Wallpaper</label><select id="wallpaperPreset"><option value="theme">Match the theme</option><option value="winter">Winter forest</option><option value="galaxy">Deep space</option><option value="nebula">Violet nebula</option><option value="cat">Black cat</option><option value="none">Plain background</option><option value="custom" hidden>Your uploaded picture</option></select><small>The picture fades into the reading area. Clear keeps the page beneath the panel visible.</small>
-                <div class="appearance-inline"><button class="ghost" id="wallpaperUpload" type="button">Upload a picture</button><button class="ghost" id="wallpaperRemove" type="button" hidden>Remove upload</button></div><input id="wallpaperFile" type="file" accept="image/jpeg,image/png,image/webp" hidden><p class="fine" id="wallpaperStatus" role="status" aria-live="polite">Your wallpaper stays on this browser.</p></div>
+              <div class="field"><label for="wallpaperPreset">ASCII scene</label><select id="wallpaperPreset"><option value="theme">Match the theme</option><option value="winter">Winter forest</option><option value="galaxy">Deep space</option><option value="nebula">Violet nebula</option><option value="cat">Black cat</option><option value="none">Plain background</option><option value="custom" hidden>Your uploaded artwork</option></select><small>Your references become shaded characters. Clear keeps the page beneath the panel visible.</small>
+                <div class="appearance-inline"><button class="ghost" id="wallpaperUpload" type="button">Make ASCII from a picture</button><button class="ghost" id="wallpaperRemove" type="button" hidden>Remove upload</button></div><input id="wallpaperFile" type="file" accept="image/jpeg,image/png,image/webp" hidden><p class="fine" id="wallpaperStatus" role="status" aria-live="polite">Artwork is prepared and saved on this browser.</p></div>
+              <div class="field"><label for="artDetail">Character detail</label><select id="artDetail"><option value="standard">Standard · clear characters</option><option value="fine">Fine · more shading</option><option value="ultra">Ultra · finest detail</option></select><small>Adapts to the panel size. Full page gives the scene more room.</small></div>
+              <div class="field"><div class="appearance-inline"><label id="artReactiveLbl">Cursor reactions</label><button class="tg" id="artReactive" type="button" role="switch" aria-checked="true" aria-labelledby="artReactiveLbl"></button></div><small>Move through the glyphs and click for a short ripple. Pauses when idle or hidden; reduced motion keeps the scene still.</small></div>
+              <div class="field"><div class="appearance-inline"><label for="artPower">Reaction strength</label><output id="artPowerValue" for="artPower"></output></div><input id="artPower" type="range" min="0" max="100" step="1"></div>
               <div class="field"><div class="appearance-inline"><label for="wallpaperDim">Wallpaper dimming</label><output id="wallpaperDimValue" for="wallpaperDim"></output></div><input id="wallpaperDim" type="range" min="0" max="80" step="1"></div>
-              <div class="field"><div class="appearance-inline"><label for="wallpaperBlur">Wallpaper blur</label><output id="wallpaperBlurValue" for="wallpaperBlur"></output></div><input id="wallpaperBlur" type="range" min="0" max="20" step="1"></div>
+              <div class="field"><div class="appearance-inline"><label for="wallpaperBlur">Art softness</label><output id="wallpaperBlurValue" for="wallpaperBlur"></output></div><input id="wallpaperBlur" type="range" min="0" max="20" step="1"></div>
               <div class="field"><div class="appearance-inline"><label for="surfaceTransparency">Surface transparency</label><output id="surfaceTransparencyValue" for="surfaceTransparency"></output></div><input id="surfaceTransparency" type="range" min="0" max="12" step="1"><small>A gentle range keeps messages readable over bright pictures.</small></div>
             </div>
           </section>
@@ -1842,6 +1854,7 @@ body.min #botCursor,body.min #wallpaper{display:none!important}
             <div class="card"><div class="row s"><div class="rt"><b class="rl" id="denLbl">Text and spacing</b><span class="rh">Compact fits more on screen: tighter spacing and slightly smaller text.</span></div><div class="rc"><div class="seg" id="densitySeg" role="radiogroup" aria-labelledby="denLbl"></div></div></div></div></section>
           <section class="sec" id="panelSec" hidden><h3>The panel</h3>
             <div class="card">
+              <div class="row" id="expandRow" hidden><div class="rt"><b class="rl" id="expandLbl">Use the full page</b><span class="rh">More room for the ASCII scene and your conversation. Turn off to return to your floating size.</span></div><div class="rc"><button class="tg" id="expandTog" type="button" role="switch" aria-checked="false" aria-labelledby="expandLbl"></button></div></div>
               <div class="row" id="dockRow"><div class="rt"><b class="rl" id="dockLbl">Dock to the side</b><span class="rh">Pins pagebot to the right edge of the window, full height. It opens that way next time too.</span></div><div class="rc"><button class="tg" id="dockTog" type="button" role="switch" aria-checked="false" aria-labelledby="dockLbl"></button></div></div>
               <div class="row s" id="miniRow"><div class="rt"><b class="rl" id="miniLbl">When minimized, show</b><span class="rh" id="miniNote">A little red panda you can drag around and click to open, or the small bar.</span></div><div class="rc"><div class="seg" id="miniSeg" role="radiogroup" aria-labelledby="miniLbl"></div></div></div>
               <div class="row" id="roamRow"><div class="rt"><b class="rl" id="roamLbl">Let the pet explore</b><span class="rh">Turn off to keep it where you leave it. It can still blink and react.</span></div><div class="rc"><button class="tg" id="roamTog" type="button" role="switch" aria-checked="true" aria-labelledby="roamLbl"></button></div></div>
@@ -2218,8 +2231,8 @@ const fromHost = e => {
   const d = e.data || {};
   if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); }
   else if (d.type === 'restore') { setMin(false); claim(); }
-  else if (d.type === 'open') { catHidden = false; catHostSig = ''; syncCatTheme(); photoWallpaper?.refresh(); petHostVisible(true); claim(); if (opening) opening = false; else refreshOnOpen(); if (histOpen) loadHist(); } // history left open while the panel was hidden gets fresh
-  else if (d.type === 'hidden') { catHidden = true; syncCatTheme(); appCursor.hide(); opening = false; petHostVisible(false); release(); }
+  else if (d.type === 'open') { catHidden = false; catHostSig = ''; syncCatTheme(); asciiWallpaper?.refresh(); petHostVisible(true); claim(); if (opening) opening = false; else refreshOnOpen(); if (histOpen) loadHist(); } // history left open while the panel was hidden gets fresh
+  else if (d.type === 'hidden') { catHidden = true; syncCatTheme(); asciiWallpaper?.pause(); appCursor.hide(); opening = false; petHostVisible(false); release(); }
   else if (d.type === 'sel') setSel(String(d.text || ''));
 };
 addEventListener('message', fromHost);
@@ -2228,6 +2241,8 @@ removeEventListener('click', early.close); removeEventListener('keydown', early.
 // 'ready' (the panel's saved place, size and docking) is worked out, and normally already sent, by the head script
 const screenSize = early.screenSize;
 let docked = early.dock, dockW = early.dockW; // 0: nothing saved
+const canExpand = embedded && !extensionHost && hostV >= 18;
+let expanded = canExpand && store.get('pb_expanded') === '1';
 if (!early.ready) { early.ready = true; tell('ready', early.msg); }
 // the pop-up window only hears about highlights made after it opened, so ask for the current one
 if (popup && pageV7) ask('page', { max: 1 }).then(r => { if (r) setSel(r.selection || ''); });
@@ -2283,8 +2298,8 @@ for (const [key, name, bg, acc, user, text] of THEMES) {
   b.setAttribute('role', 'radio');
   b.querySelector('.nm').textContent = name; b.querySelector('.ds').textContent = THEME_NOTE[key] || '';
   if (WALLPAPERS[key]) {
-    const image = new Image(); image.src = WALLPAPERS[key]; image.alt = ''; image.width = 180; image.height = 100; image.loading = 'lazy';
-    b.querySelector('.pv').replaceChildren(image);
+    const preview = document.createElement('canvas'); preview.width = 180; preview.height = 100; preview.setAttribute('aria-hidden', 'true');
+    b.querySelector('.pv').replaceChildren(preview);
   }
   if (bg) b.style.cssText = `--sw-bg:${bg};--sw-acc:${acc};--sw-user:${user};--sw-text:${text}`;
   else b.style.cssText = '--sw-acc:#a6c4f4;--sw-user:#27364b;--sw-text:#a2afbf';
@@ -2295,7 +2310,7 @@ syncClear(); // the theme painted on the first frame may already be glass or cle
 
 // ---- browser-local appearance: bounded values, one versioned record, no account or chat data ----
 const APPEARANCE_KEY = 'pb_appearance_v1';
-const APPEARANCE_DEFAULTS = { wallpaper: 'theme', image: null, dim: 18, blur: 2, transparency: 3, font: 'inter', size: 14, accent: '', cursor: true, cursorStyle: 'glove', cursorSpeed: 'quick', catVisible: true, catFollow: true, catReact: true, catSize: 1 };
+const APPEARANCE_DEFAULTS = { wallpaper: 'theme', image: null, dim: 12, blur: 0, detail: 'fine', reactive: true, power: 55, transparency: 3, font: 'inter', size: 14, accent: '', cursor: true, cursorStyle: 'glove', cursorSpeed: 'quick', catVisible: true, catFollow: true, catReact: true, catSize: 1 };
 const FONT_STACKS = { inter: 'Inter,ui-sans-serif,system-ui,sans-serif', rounded: 'ui-rounded,"SF Pro Rounded",Inter,system-ui,sans-serif', humanist: 'Verdana,"Trebuchet MS",Inter,sans-serif', serif: 'Georgia,"Times New Roman",serif' };
 function validWallpaper(image) {
   return typeof image === 'string' && image.length <= 1200000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image);
@@ -2310,8 +2325,9 @@ function prepareWallpaper(picture) {
 }
 function cleanAppearance(raw) {
   const a = { ...APPEARANCE_DEFAULTS }, p = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  for (const [key, options] of Object.entries({ wallpaper: ['theme', 'winter', 'galaxy', 'nebula', 'cat', 'none', 'custom'], font: Object.keys(FONT_STACKS), cursorStyle: ['glove', 'pointer'], cursorSpeed: ['quick', 'gentle'] })) if (options.includes(p[key])) a[key] = p[key];
-  for (const [key, min, max] of [['dim', 0, 80], ['blur', 0, 20], ['transparency', 0, 12]]) if (typeof p[key] === 'number' && Number.isFinite(p[key])) a[key] = Math.round(Math.max(min, Math.min(max, p[key])));
+  for (const [key, options] of Object.entries({ wallpaper: ['theme', 'winter', 'galaxy', 'nebula', 'cat', 'none', 'custom'], font: Object.keys(FONT_STACKS), cursorStyle: ['glove', 'pointer'], cursorSpeed: ['quick', 'gentle'], detail: ['standard', 'fine', 'ultra'] })) if (options.includes(p[key])) a[key] = p[key];
+  for (const [key, min, max] of [['dim', 0, 80], ['blur', 0, 20], ['transparency', 0, 12], ['power', 0, 100]]) if (typeof p[key] === 'number' && Number.isFinite(p[key])) a[key] = Math.round(Math.max(min, Math.min(max, p[key])));
+  if (typeof p.reactive === 'boolean') a.reactive = p.reactive;
   if ([13, 14, 16, 18].includes(p.size)) a.size = p.size;
   if (typeof p.cursor === 'boolean') a.cursor = p.cursor;
   if (typeof p.accent === 'string' && /^#[\da-f]{6}$/i.test(p.accent)) a.accent = p.accent;
@@ -2324,7 +2340,7 @@ function cleanAppearance(raw) {
 function readAppearance() { try { return cleanAppearance(JSON.parse(store.get(APPEARANCE_KEY))); } catch { return cleanAppearance(); } }
 let appearance = readAppearance();
 let wallpaperRevision = 0;
-let photoWallpaper = null;
+let asciiWallpaper = null;
 let catLocal = null, catHostSig = '', catInside = true, catHidden = false, catSeq = 0;
 let catArt = null, catArtLoading = false, catArtSent = false, catLegacyCleared = false;
 const catEpoch = performance.timeOrigin;
@@ -2338,7 +2354,7 @@ function applyAppearance() {
   const root = document.documentElement, s = root.style, a = appearance;
   s.setProperty('--font', FONT_STACKS[a.font]); s.setProperty('--display', 'var(--font)');
   s.setProperty('--text-scale', String(a.size / 14)); s.setProperty('--wall-dim', String(a.dim / 100)); s.setProperty('--wall-blur', a.blur + 'px'); s.setProperty('--surface-alpha', String(1 - a.transparency / 100));
-  photoWallpaper?.refresh();
+  asciiWallpaper?.refresh();
   s.removeProperty('--accent'); s.removeProperty('--on-accent');
   if (a.accent) {
     s.setProperty('--accent', a.accent); s.setProperty('--on-accent', accentInk(a.accent));
@@ -2361,25 +2377,28 @@ function saveAppearance(patch) {
   return true;
 }
 function renderAppearance() {
-  for (const [id, key] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim'], ['wallpaperBlur', 'blur'], ['surfaceTransparency', 'transparency'], ['fontChoice', 'font'], ['textSize', 'size'], ['cursorStyle', 'cursorStyle'], ['cursorSpeed', 'cursorSpeed']]) $('#' + id).value = appearance[key];
-  $('#wallpaperDimValue').value = appearance.dim + '%'; $('#wallpaperBlurValue').value = appearance.blur + ' px'; $('#surfaceTransparencyValue').value = appearance.transparency + '%';
+  for (const [id, key] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim'], ['wallpaperBlur', 'blur'], ['surfaceTransparency', 'transparency'], ['fontChoice', 'font'], ['textSize', 'size'], ['cursorStyle', 'cursorStyle'], ['cursorSpeed', 'cursorSpeed'], ['artDetail', 'detail'], ['artPower', 'power']]) $('#' + id).value = appearance[key];
+  $('#wallpaperDimValue').value = appearance.dim + '%'; $('#wallpaperBlurValue').value = appearance.blur + ' / 20'; $('#surfaceTransparencyValue').value = appearance.transparency + '%';
+  $('#artReactive').setAttribute('aria-checked', String(appearance.reactive)); $('#artPowerValue').value = appearance.power + '%';
   $('#wallpaperRemove').hidden = !appearance.image;
   $('#wallpaperPreset option[value=custom]').hidden = !appearance.image;
   $('#catThemeSec').hidden = prefs.theme !== 'cat';
   for (const [id, key] of [['catVisible','catVisible'],['catFollow','catFollow'],['catReact','catReact']]) $('#' + id).setAttribute('aria-checked', String(appearance[key]));
   $('#catSize').value = String(appearance.catSize);
-  $('#catHostNote').hidden = extensionHost && ver >= 17 || hostV >= 17 || standalone;
-  if (extensionHost && ver < 17) $('#catHostNote').textContent = 'Download and reload the latest extension for the cat to play on the page too.';
+  $('#catHostNote').hidden = extensionHost && ver >= 18 || hostV >= 18 || standalone;
+  if (extensionHost && ver < 18) $('#catHostNote').textContent = 'Download and reload the latest extension for the ASCII cat to play on the page too.';
   $('#cursorTog').setAttribute('aria-checked', String(appearance.cursor));
   $('#cursorStyle').disabled = $('#cursorSpeed').disabled = !appearance.cursor;
   $('#accentColor').value = appearance.accent || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-  for (const id of ['wallpaperPreset', 'wallpaperDim', 'wallpaperBlur', 'surfaceTransparency', 'wallpaperUpload']) $('#' + id).disabled = prefs.theme === 'clear';
+  for (const id of ['wallpaperPreset', 'wallpaperDim', 'wallpaperBlur', 'surfaceTransparency', 'wallpaperUpload', 'artDetail', 'artReactive']) $('#' + id).disabled = prefs.theme === 'clear';
+  $('#artPower').disabled = prefs.theme === 'clear' || !appearance.reactive;
 }
-for (const [id, key, numeric] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim', true], ['wallpaperBlur', 'blur', true], ['surfaceTransparency', 'transparency', true], ['fontChoice', 'font'], ['textSize', 'size', true], ['cursorStyle', 'cursorStyle'], ['cursorSpeed', 'cursorSpeed'], ['accentColor', 'accent']]) {
+for (const [id, key, numeric] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim', true], ['wallpaperBlur', 'blur', true], ['surfaceTransparency', 'transparency', true], ['fontChoice', 'font'], ['textSize', 'size', true], ['cursorStyle', 'cursorStyle'], ['cursorSpeed', 'cursorSpeed'], ['accentColor', 'accent'], ['artDetail', 'detail'], ['artPower', 'power', true]]) {
   $('#' + id).addEventListener(numeric || id === 'accentColor' ? 'input' : 'change', e => { if (key === 'wallpaper') wallpaperRevision++; saveAppearance({ [key]: numeric ? +e.target.value : e.target.value }); });
 }
 for (const key of ['catVisible', 'catFollow', 'catReact']) $('#' + key).onclick = () => saveAppearance({ [key]: !appearance[key] });
 $('#catSize').onchange = e => saveAppearance({ catSize: +e.target.value });
+$('#artReactive').onclick = () => saveAppearance({ reactive: !appearance.reactive });
 $('#cursorTog').onclick = () => saveAppearance({ cursor: !appearance.cursor });
 $('#accentReset').onclick = () => saveAppearance({ accent: '' });
 $('#wallpaperUpload').onclick = () => $('#wallpaperFile').click();
@@ -2395,7 +2414,7 @@ $('#wallpaperFile').onchange = async e => {
     if (!picture.naturalWidth || picture.naturalWidth * picture.naturalHeight > 40000000) throw new Error('size');
     const image = prepareWallpaper(picture);
     if (revision !== wallpaperRevision) return;
-    if (saveAppearance({ wallpaper: 'custom', image })) status.textContent = 'Your wallpaper is saved on this browser.';
+    if (saveAppearance({ wallpaper: 'custom', image })) status.textContent = 'Your ASCII reference is saved on this browser.';
   } catch { if (revision === wallpaperRevision) status.textContent = 'Couldn’t open that picture. Try a smaller JPEG, PNG or WebP.'; }
   finally { if (url) URL.revokeObjectURL(url); }
 };
@@ -2411,10 +2430,11 @@ addEventListener('storage', e => { if (e.key === APPEARANCE_KEY || e.key === nul
 
 /* BEGIN SHARED CAT COMPANION */
 function createCatCompanion(doc, options) {
-  var win = doc.defaultView, canvas = doc.createElement('canvas'), g = canvas.getContext('2d'), portrait = null;
+  var win = doc.defaultView, canvas = doc.createElement('canvas'), stage = doc.createElement('canvas'), pen = canvas.getContext('2d'), g = stage.getContext('2d', {willReadFrequently:true}), portrait = null, artStamp = '';
+  stage.width = 132; stage.height = 120;
   var cfg = { follow: true, react: true, calm: false, size: 1, visible: true }, raf = 0, idle = 0, last = 0, until = 0, mode = 'idle';
   var x = 20, y = 20, tx = 20, ty = 20, px = 80, py = 80, look = 0, gazeY = 0, alive = true, frames = 0;
-  var w = 132, h = 120, started = false, pointerAt = 0;
+  var w = 242, h = 220, started = false, pointerAt = 0;
   canvas.id = options.id || '__pagebot_cat'; canvas.setAttribute('aria-hidden', 'true');
   canvas.style.cssText = 'all:initial;position:fixed;left:0;top:0;pointer-events:none!important;z-index:2147483645;contain:layout style;';
   (options.mount || doc.documentElement).appendChild(canvas);
@@ -2429,7 +2449,10 @@ function createCatCompanion(doc, options) {
     canvas.dataset.look = look.toFixed(2) + ',' + gazeY.toFixed(2);
     canvas.style.setProperty('transform', 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0)', 'important');
     var dpr = Math.min(win.devicePixelRatio || 1, 2), hop = mode === 'pounce' || mode === 'happy' ? Math.sin(bound((until - now) / 650, 0, 1) * Math.PI) * (mode === 'happy' ? 3 : 8) : mode === 'scroll' ? 3 : 0;
-    g.setTransform(dpr * cfg.size, 0, 0, dpr * cfg.size, 0, 0); g.clearRect(0, 0, 132, 120);
+    var signature = [Math.round(look * 7), Math.round(gazeY * 7), mode, Math.round(hop), mode === 'type' ? Math.round(Math.sin(now / 70) * 3) : 0, cfg.size].join('|');
+    if (signature === artStamp) return;
+    artStamp = signature;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 132, 120);
     if (!portrait) return;
     g.save(); g.translate(66, 118 - hop); g.rotate(cfg.calm ? 0 : look * .025); g.translate(-66, -118);
     g.drawImage(portrait, 6, 0, 120, 120);
@@ -2452,6 +2475,30 @@ function createCatCompanion(doc, options) {
       g.drawImage(portrait, 34.5, 84, 13.5, 10.5, 49, 105 + tap, 17, 13);
     }
     g.restore();
+    // Only characters reach the visible canvas. The reference bitmap stays on the offscreen stage.
+    var pixels = g.getImageData(0, 0, 132, 120).data, chars = ' .,:;-+=*#%@', inks = ['#17384b','#264b60','#3a6177','#52798e','#7397aa','#98b6c5','#bed6e1','#e2f0f5'], count = 0;
+    pen.setTransform(dpr * cfg.size, 0, 0, dpr * cfg.size, 0, 0); pen.clearRect(0, 0, 242, 220);
+    pen.font = '600 6.72px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace'; pen.textBaseline = 'top';
+    for (var row = 0; row < 36; row++) for (var col = 0; col < 60; col++) {
+      var sx = Math.min(131, Math.floor((col + .5) * 132 / 60)), sy = Math.min(119, Math.floor((row + .5) * 120 / 36)), at = (sy * 132 + sx) * 4;
+      if (pixels[at + 3] < 70) continue;
+      var lum = (.2126 * pixels[at] + .7152 * pixels[at + 1] + .0722 * pixels[at + 2]) / 255;
+      var weight = 1 - Math.min(.93, Math.pow(lum * 1.8, .7));
+      pen.fillStyle = inks[Math.min(7, Math.floor(lum * 12))];
+      pen.fillText(chars[Math.min(10, Math.max(1, Math.floor(weight * 11)))], col * 242 / 60, row * 220 / 36); count++;
+    }
+    // Larger character-built eyes retain the reference's expression at companion size.
+    for (var face of [[103,63],[139,59]]) {
+      var ex = face[0], ey = face[1]; pen.save(); pen.beginPath(); pen.ellipse(ex,ey,12,10,0,0,Math.PI*2); pen.clip(); pen.clearRect(ex-13,ey-11,26,22); pen.restore();
+      pen.fillStyle = '#31566d'; pen.font = '600 7.5px ui-monospace,monospace';
+      if (blink) pen.fillText('___',ex-7,ey-3);
+      else {
+        pen.fillText('.--.',ex-9,ey-11); pen.fillText('(',ex-14,ey-3); pen.fillText(')',ex+10,ey-3); pen.fillText("'--'",ex-9,ey+5);
+        pen.fillStyle = '#102c40'; pen.font = '700 10px ui-monospace,monospace'; pen.fillText('@',ex-3+look*3,ey-5+gazeY*2);
+      }
+    }
+    pen.fillStyle='#244a60';pen.font='600 7px ui-monospace,monospace';pen.fillText('v',118,79);pen.fillText('w',118,87);
+    canvas.dataset.render = 'ascii'; canvas.dataset.glyphs = String(count);
   }
   function setArt(art) {
     if (!art || typeof art.pixels !== 'string' || art.pixels.length !== 49152 || !/^[A-Za-z0-9+/]+=*$/.test(art.pixels)) return;
@@ -2506,7 +2553,7 @@ function createCatCompanion(doc, options) {
     if (next.art) setArt(next.art);
     for (var key of ['follow', 'react', 'calm', 'visible']) if (typeof next[key] === 'boolean') cfg[key] = next[key];
     if (next.size === .85 || next.size === 1 || next.size === 1.2) cfg.size = next.size;
-    w = 132 * cfg.size; h = 120 * cfg.size;
+    w = 242 * cfg.size; h = 220 * cfg.size; artStamp = '';
     var dpr = Math.min(win.devicePixelRatio || 1, 2); canvas.width = Math.ceil(w * dpr); canvas.height = Math.ceil(h * dpr); canvas.style.setProperty('width', w + 'px', 'important'); canvas.style.setProperty('height', h + 'px', 'important');
     canvas.style.setProperty('display', cfg.visible && portrait ? 'block' : 'none', 'important');
     canvas.dataset.visible = String(!!(cfg.visible && portrait));
@@ -2550,19 +2597,20 @@ function syncCatTheme() {
     if (!catLocal) { catInside = standalone || document.documentElement.matches(':hover'); catLocal = createCatCompanion(document, { ...settings, art: catArt, home: true, id: 'catCompanion', mount: body, visible: catInside }); }
     catLocal.update({ ...settings, visible: catInside });
   } else { catLocal?.destroy(); catLocal = null; }
-  if ((extensionHost && ver >= 17 || hostV >= 17) && (on || catHostSig)) {
+  if ((extensionHost && ver >= 18 || hostV >= 18) && (on || catHostSig)) {
     const input = { ...settings, on, visible: on && !catInside }, signature = JSON.stringify(input);
     if (signature !== catHostSig) {
       catHostSig = signature;
       const art = on && !catArtSent ? catArt : undefined;
       catArtSent = on;
-      ask('tool', { name: 'cat', input: { ...input, ...(art && { art }), epoch: catEpoch, serial: ++catSeq } }).then(r => {
-        if (r?.on === true && r.ready === false && !art && prefs.theme === 'cat' && !minimized && !catHidden) {
+      const serial = ++catSeq;
+      ask('tool', { name: 'cat', input: { ...input, ...(art && { art }), epoch: catEpoch, serial } }).then(r => {
+        if (serial === catSeq && r?.on === true && r.ready === false && !art && prefs.theme === 'cat' && !minimized && !catHidden) {
           catArtSent = false; catHostSig = ''; syncCatTheme(); // navigation replaced the host's cached helper
         }
       }).catch(() => {});
     }
-  } else if ((extensionHost && ver === 16 || hostV === 16) && !catLegacyCleared) {
+  } else if ((extensionHost && ver >= 16 && ver < 18 || hostV >= 16 && hostV < 18) && !catLegacyCleared) {
     catLegacyCleared = true; ask('tool', { name: 'cat', input: { on: false, epoch: catEpoch, serial: ++catSeq } }).catch(() => {});
   }
 }
@@ -2589,30 +2637,161 @@ const appCursor = (() => {
       glove.setAttribute('d', appearance.cursorStyle === 'pointer' ? 'M6 3 7 29 14 23 20 34 25 31 19 21 28 20Z' : 'M10 21V6a3 3 0 0 1 6 0v11-3a3 3 0 0 1 6 0v3-1a3 3 0 0 1 6 0v8c0 7-4 11-10 11-5 0-8-3-10-7l-4-6c-2-4 2-6 4-3l2 2Z');
       cursor.dataset.action = next.action; cursor.querySelector('span').textContent = next.action === 'type' ? 'Typing' : next.action === 'click' ? 'Click' : 'Pagebot';
       cursor.classList.add('active'); timer = setTimeout(hide, next.action === 'type' ? 1200 : 850);
+      asciiWallpaper?.react(x, y, next.action === 'click' ? 'click' : 'move');
     });
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
   return { follow, hide };
 })();
 applyAppearance();
-// ---- Static photo wallpaper. CSS handles the crop, dimming, blur and fade; no animation loop. ----
-function createPhotoWallpaper() {
-  const image = $('#wallpaperImage');
-  image.addEventListener('error', () => {
-    image.hidden = true;
-    $('#wallpaperStatus').textContent = 'Couldn’t load this picture. Choose another wallpaper or upload one.';
-  });
-  image.addEventListener('load', () => { image.hidden = document.documentElement.dataset.wallpaper === 'none'; });
-  function refresh() {
-    const root = document.documentElement, key = appearance.wallpaper === 'theme' ? root.dataset.theme : appearance.wallpaper;
-    const src = key === 'custom' ? appearance.image : WALLPAPERS[key];
-    root.dataset.wallpaper = src ? key : 'none';
-    image.hidden = !src;
-    if (src && image.getAttribute('src') !== src) image.src = src;
+/* BEGIN SHARED ASCII SCENE */
+function createAsciiScene(doc, options) {
+  const win = doc.defaultView, canvas = options.canvas, ctx = canvas.getContext('2d');
+  const base = doc.createElement('canvas'), ink = base.getContext('2d'), sources = new Map();
+  const chars = ' .,:;itfLCG08@', mono = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
+  let raf = 0, lastFrame = 0, dead = false, stamp = '', bitmap = null, source = '', renderedSource = '', cells = [], colors = [], point = null;
+  let cw = 4, ch = 8, width = 0, height = 0, dpr = 1, effect = 0, loadedRevision = 0;
+  const settings = () => options.settings();
+  const paused = () => dead || doc.hidden || !!options.paused?.();
+  const quiet = () => !!options.quiet?.() || options.still;
+  const bound = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+  const rgb = hex => /^#[\da-f]{6}$/i.test(hex) ? hex.slice(1).match(/../g).map(x => parseInt(x, 16)) : [30, 52, 68];
+  const mix = (a, b, n) => 'rgb(' + a.map((x, i) => Math.round(x * (1 - n) + b[i] * n)).join(',') + ')';
+  function request() { if (!raf && !paused()) raf = win.requestAnimationFrame(paint); }
+  async function load(src) {
+    if (sources.has(src)) return sources.get(src);
+    const image = new win.Image(); image.src = src; await image.decode();
+    const scale = Math.min(1, 640 / Math.max(image.naturalWidth, image.naturalHeight)), sample = doc.createElement('canvas');
+    sample.width = Math.max(1, Math.round(image.naturalWidth * scale)); sample.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const g = sample.getContext('2d', { willReadFrequently: true }); g.drawImage(image, 0, 0, sample.width, sample.height);
+    const data = { width: sample.width, height: sample.height, pixels: g.getImageData(0, 0, sample.width, sample.height).data };
+    if (sources.size >= 3) sources.delete(sources.keys().next().value);
+    sources.set(src, data); return data;
   }
-  refresh(); return { refresh };
+  function pixel(x, y) {
+    const sx = bound(Math.round(x), 0, bitmap.width - 1), sy = bound(Math.round(y), 0, bitmap.height - 1), i = (sy * bitmap.width + sx) * 4, p = bitmap.pixels;
+    return [.2126 * p[i] + .7152 * p[i + 1] + .0722 * p[i + 2], p[i + 3] / 255];
+  }
+  function rebuild(s) {
+    width = Math.round(canvas.clientWidth); height = Math.round(canvas.clientHeight);
+    if (width < 1 || height < 1) return false;
+    dpr = Math.min(win.devicePixelRatio || 1, 2, Math.sqrt(2000000 / (width * height)));
+    const cell = options.still ? 2.7 : {standard:5, fine:3.6, ultra:2.8}[s.detail] || 3.6;
+    cw = Math.max(cell, width / 280); ch = cw * 1.9;
+    const css = win.getComputedStyle(doc.documentElement), dark = s.theme === 'galaxy';
+    const bg = rgb(options.still ? s.theme === 'galaxy' ? '#15131e' : s.theme === 'cat' ? '#eeebe6' : '#e8eff2' : css.getPropertyValue('--bg').trim());
+    const color = rgb(s.theme === 'galaxy' ? '#d7b5ef' : s.theme === 'cat' ? '#17384c' : '#1d4860');
+    const sig = [width, height, dpr, s.kind, s.detail, s.theme, bg.join(), color.join()].join('|');
+    if (sig === stamp && renderedSource === source) return true;
+    stamp = sig; renderedSource = source; canvas.dataset.art = s.kind; canvas.dataset.ready = String(!!bitmap);
+    canvas.width = base.width = Math.max(1, Math.floor(width * dpr)); canvas.height = base.height = Math.max(1, Math.floor(height * dpr));
+    ink.setTransform(dpr, 0, 0, dpr, 0, 0); ink.clearRect(0, 0, width, height);
+    colors = Array.from({length:8}, (_, i) => mix(bg, color, .25 + i / 7 * .75));
+    cells = [];
+    if (!bitmap) return true;
+    const cat = s.kind === 'cat', boxH = cat && !options.still ? Math.min(height * .43, 360) : height;
+    const scale = cat ? Math.min(width * .86 / bitmap.width, boxH / bitmap.height) : Math.max(width / bitmap.width, height / bitmap.height);
+    const ox = (width - bitmap.width * scale) / 2, oy = cat ? options.still ? (height - bitmap.height * scale) / 2 : 74 : (height - bitmap.height * scale) * .38;
+    const cols = Math.ceil(width / cw), rows = Math.ceil(height / ch);
+    for (let row = 0; row < rows; row++) {
+      const line = [];
+      for (let col = 0; col < cols; col++) {
+        const x = col * cw, y = row * ch, sx = (x + cw / 2 - ox) / scale, sy = (y + ch / 2 - oy) / scale;
+        if (sx < 0 || sy < 0 || sx >= bitmap.width || sy >= bitmap.height) { line.push(null); continue; }
+        const [lum, alpha] = pixel(sx, sy);
+        if (alpha < .25) { line.push(null); continue; }
+        const edge = Math.min(1, (Math.abs(pixel(sx - 1, sy)[0] - pixel(sx + 1, sy)[0]) + Math.abs(pixel(sx, sy - 1)[0] - pixel(sx, sy + 1)[0])) / 180);
+        const value = bound((dark ? (lum / 255) ** .53 * 1.5 : (1 - lum / 255) ** .75) + edge * .13, 0, 1) * alpha;
+        const level = Math.min(chars.length - 1, Math.floor(value * chars.length));
+        line.push(level ? {char:chars[level], tone:Math.min(7, Math.floor(value * 8)), x, y} : null);
+      }
+      cells.push(line);
+    }
+    ink.font = '500 ' + (cw / .6) + 'px ' + mono; ink.textBaseline = 'top';
+    for (let tone = 0; tone < 8; tone++) {
+      ink.fillStyle = colors[tone];
+      for (let row = 0; row < cells.length; row++) ink.fillText(cells[row].map(c => c?.tone === tone ? c.char : ' ').join(''), 0, row * ch);
+    }
+    canvas.dataset.cols = String(cols); canvas.dataset.rows = String(rows);
+    return true;
+  }
+  function paint(now) {
+    raf = 0; if (paused()) return;
+    if (lastFrame && now - lastFrame < 1000 / 30 && point) return request(); lastFrame = now;
+    const s = settings();
+    if (!rebuild(s)) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(base, 0, 0);
+    effect = point && s.reactive && s.power > 0 && !quiet() ? Math.max(0, 1 - (now - point.time) / 720) : 0;
+    canvas.dataset.reacting = String(!!effect); canvas.dataset.frames = String((+canvas.dataset.frames || 0) + 1);
+    if (!effect || !bitmap) { point = null; return; }
+    const radius = 94, power = s.power / 100, x = point.x, y = point.y;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.save(); ctx.beginPath(); ctx.arc(x, y, radius + ch, 0, Math.PI * 2); ctx.clip(); ctx.clearRect(x - radius - ch, y - radius - ch, radius * 2 + ch * 2, radius * 2 + ch * 2);
+    ctx.font = '500 ' + (cw / .6) + 'px ' + mono; ctx.textBaseline = 'top';
+    const elapsed = 1 - effect;
+    for (let row = Math.max(0, Math.floor((y - radius - ch) / ch)); row < Math.min(cells.length, (y + radius + ch) / ch + 1); row++) {
+      for (let col = Math.max(0, Math.floor((x - radius - cw) / cw)); col < Math.min(cells[row].length, (x + radius + cw) / cw + 1); col++) {
+        const c = cells[row][col]; if (!c) continue;
+        const dx = c.x - x, dy = c.y - y, distance = Math.hypot(dx, dy), falloff = Math.max(0, 1 - distance / radius);
+        const ring = point.kind === 'click' ? Math.exp(-(((distance - elapsed * 110) / 15) ** 2)) : falloff;
+        const push = Math.sin(effect * Math.PI / 2) * ring * power * 9;
+        ctx.fillStyle = colors[Math.min(7, c.tone + Math.round(falloff * effect * 2))];
+        ctx.fillText(c.char, c.x + dx / (distance || 1) * push, c.y + dy / (distance || 1) * push);
+      }
+    }
+    ctx.restore(); request();
+  }
+  function pause() { win.cancelAnimationFrame(raf); raf = 0; point = null; effect = 0; canvas.dataset.reacting = 'false'; }
+  function refresh() {
+    if (dead) return;
+    if (options.still && canvas.clientWidth < 1) return pause();
+    const s = settings(), src = s.src || '';
+    if (src !== source) {
+      source = src; bitmap = null; stamp = ''; const revision = ++loadedRevision;
+      if (src) load(src).then(data => { if (dead || revision !== loadedRevision) return; bitmap = data; stamp = ''; request(); }).catch(() => { if (!dead && revision === loadedRevision) options.error?.(); });
+    }
+    if (!s.reactive || quiet() || paused()) pause();
+    request();
+  }
+  function react(clientX, clientY, kind = 'move') {
+    const s = settings(); if (!s.reactive || !s.power || quiet() || paused() || !bitmap) return;
+    const r = canvas.getBoundingClientRect(), x = clientX - r.left, y = clientY - r.top;
+    if (x < -94 || y < -94 || x > width + 94 || y > height + 94) return;
+    point = {x, y, kind, time:win.performance.now()}; request();
+  }
+  const move = e => react(e.clientX, e.clientY), click = e => react(e.clientX, e.clientY, 'click');
+  const leave = () => { if (point) point.time = Math.min(point.time, win.performance.now() - 440); request(); };
+  const visibility = () => doc.hidden ? pause() : refresh();
+  if (!options.still) { doc.addEventListener('pointermove', move, {passive:true}); doc.addEventListener('click', click, {passive:true}); doc.addEventListener('pointerleave', leave); doc.addEventListener('pbmotion', refresh); doc.addEventListener('visibilitychange', visibility); }
+  const observer = new win.ResizeObserver(() => { stamp = ''; refresh(); }); observer.observe(canvas);
+  refresh();
+  return {refresh, pause, react, destroy() {
+    dead = true; pause(); observer.disconnect(); sources.clear();
+    doc.removeEventListener('pointermove', move); doc.removeEventListener('click', click); doc.removeEventListener('pointerleave', leave); doc.removeEventListener('pbmotion', refresh); doc.removeEventListener('visibilitychange', visibility);
+  }};
 }
-photoWallpaper = createPhotoWallpaper();
+/* END SHARED ASCII SCENE */
+function createArtwork() {
+  const root = document.documentElement;
+  const settings = () => {
+    const kind = appearance.wallpaper === 'theme' ? root.dataset.theme : appearance.wallpaper;
+    const src = kind === 'custom' ? appearance.image : WALLPAPERS[kind];
+    root.dataset.wallpaper = src ? kind : 'none';
+    return {...appearance, kind:src ? kind : 'none', src, theme:root.dataset.theme};
+  };
+  const main = createAsciiScene(document, {
+    canvas:$('#asciiWall'), settings, quiet:() => calm,
+    paused:() => minimized || catHidden || !$('#sheet').hidden || !$('#hist').hidden || !$('#pdfs').hidden || !$('#ink').hidden,
+    error:() => { $('#wallpaperStatus').textContent = 'Couldn’t prepare this ASCII scene. Choose another reference or upload one.'; },
+  });
+  const previews = ['winter', 'galaxy', 'cat'].map(kind => createAsciiScene(document, {
+    canvas:$(`.sw[data-t=${kind}] canvas`), still:true,
+    settings:() => ({kind, theme:kind, src:WALLPAPERS[kind], detail:'fine', reactive:false}),
+  }));
+  const overlays = new MutationObserver(() => main.refresh());
+  for (const id of ['sheet','hist','pdfs','ink']) overlays.observe($('#' + id), {attributes:true, attributeFilter:['hidden']});
+  return {refresh() { main.refresh(); previews.forEach(p => p.refresh()); }, pause() { main.pause(); previews.forEach(p => p.pause()); }, react:main.react};
+}
+asciiWallpaper = createArtwork();
 
 // ---- rendering ----
 const log = $('#log');
@@ -3256,7 +3435,7 @@ $('#newBtn').onclick = startNewChat;
 // (+ menu or Chrome's own bar), log out, or leave the page.
 function closePanel() {
   catHidden = true; syncCatTheme();
-  appCursor.hide();
+  appCursor.hide(); asciiWallpaper?.pause();
   if (actRun) ctrl?.abort(); // an answer acting on the page stops when you close the panel
   if (embedded) { release(); tell('close'); } // the bookmarklet answers with "hidden" once it has faded out
   else if (popup) window.close();
@@ -4565,11 +4744,12 @@ function renderSheetNav() {
 $('#webTog').onclick = () => savePrefs({ web: !prefs.web });
 $('#dockTog').onclick = () => $('#dockBtn').click(); // the same thing the header's dock button does
 $('#panelReset').onclick = () => {
+  if (expanded) setExpanded(false);
   for (const k of ['pb_pos', 'pb_petpos', 'pb_size', 'pb_dock', 'pb_dockw']) store.set(k, null);
   docked = false; dockW = 0; syncDock();
   // 'ready' is how the bookmark takes a position, size and dock state; a v11 one would keep its own size, so send the screen-based default too
   const d = screenSize();
-  tell('ready', { pos: { r: 16, b: 16 }, dock: false, size: d ? { w: d.w, h: d.h } : { w: 400, h: 600 }, ...(d && { dw: d.dw }) });
+  tell('ready', { pos: { r: 16, b: 16 }, dock: false, ...(canExpand && {expand:false}), size: d ? { w: d.w, h: d.h } : { w: 400, h: 600 }, ...(d && { dw: d.dw }) });
   $('#panelMsg').textContent = 'Done. The panel is back in the corner at its starting size.';
 };
 
@@ -4692,14 +4872,14 @@ function setMin(on) {
   if (on) { closeSheet(); closeHistory(); closeMenus(); release(); } else unseen = false;
   const asPet = on ? petOn() : petMode;
   tell('min', on && asPet ? { on, pet: true, w: PET, h: PET, ...(petPos() && { pos: petPos() }) } : { on, w: 200, h: 46 });
-  petShow(on && asPet); if (!on) photoWallpaper?.refresh();
+  petShow(on && asPet); if (on) asciiWallpaper?.pause(); else asciiWallpaper?.refresh();
   setStatus();
   if (!on) setTimeout(focusView, 220);
 }
 $('#minBtn').onclick = () => setMin(!minimized);
 let drag = null;
 hd.addEventListener('pointerdown', e => {
-  if (!hostV2 || e.button !== 0 || e.target.closest('button,a') || (docked && !minimized)) return;
+  if (!hostV2 || expanded || e.button !== 0 || e.target.closest('button,a') || (docked && !minimized)) return;
   drag = { x: e.screenX, y: e.screenY, moved: false };
   hd.setPointerCapture(e.pointerId);
 });
@@ -5050,14 +5230,33 @@ function syncDock() {
   $('#dockTog').setAttribute('aria-checked', String(docked)); // Settings > Appearance > Panel
 }
 syncDock();
+function syncExpand() {
+  body.classList.toggle('expanded', expanded);
+  $('#expandBtn').hidden = $('#expandRow').hidden = !canExpand;
+  $('#expandBtn').setAttribute('aria-pressed', String(expanded));
+  $('#expandTog').setAttribute('aria-checked', String(expanded));
+  $('#expandBtn').title = expanded ? 'Return to floating panel' : 'Expand to full page';
+  $('#expandBtn').setAttribute('aria-label', $('#expandBtn').title);
+  asciiWallpaper?.refresh();
+}
+function setExpanded(on) {
+  if (!canExpand) return;
+  expanded = !!on;
+  if (expanded && docked) { docked = false; store.set('pb_dock', null); syncDock(); tell('dock', {on:false}); }
+  store.set('pb_expanded', expanded ? '1' : null); syncExpand(); tell('expand', {on:expanded});
+}
+$('#expandBtn').onclick = () => setExpanded(!expanded);
+$('#expandTog').onclick = () => setExpanded(!expanded);
+syncExpand();
 $('#dockBtn').onclick = () => {
+  if (expanded) setExpanded(false);
   docked = !docked; store.set('pb_dock', docked ? '1' : null); syncDock();
   tell('dock', { on: docked, ...(dockW ? { w: dockW } : {}) }); // no saved width: the bookmark keeps its own default
 };
 let sizing = null;
 document.querySelectorAll('.grip').forEach(g => {
   g.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || minimized) return;
+    if (e.button !== 0 || minimized || expanded) return;
     e.preventDefault();
     sizing = { edge: g.dataset.g, x: e.screenX, y: e.screenY, w: innerWidth, h: innerHeight };
     g.setPointerCapture(e.pointerId); body.classList.add('resizing', 'rs-' + g.dataset.g);
