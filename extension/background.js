@@ -3,7 +3,7 @@ importScripts('config.js');
 
 const MESSAGE_SCOPE = 'pagebot-extension';
 const PANEL_URL = new URL(chrome.runtime.getURL('panel.html'));
-const TOOLS = new Set(['view', 'read_page', 'find', 'get_page_text', 'scroll', 'scroll_to', 'hover', 'mouse_move']);
+const TOOLS = new Set(['view', 'read_page', 'find', 'get_page_text', 'scroll', 'scroll_to', 'hover', 'mouse_move', 'cat']);
 const ACTIONS = new Set(['els', 'hl', 'scroll', 'click', 'fill', 'select', 'check']);
 const PAGE_MESSAGE = 'Click the Pagebot toolbar button on this page to connect it again.';
 const TAB_MESSAGE = 'The active tab changed. Return to the connected tab, or click Pagebot on the page you want to use.';

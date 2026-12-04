@@ -9,7 +9,7 @@
 (function () {
   var t = 'winter';
   try { t = localStorage.getItem('pb_theme') || t; } catch (e) {}
-  if (!['clear', 'winter', 'galaxy'].includes(t)) t = 'winter';
+  if (!['clear', 'winter', 'galaxy', 'cat'].includes(t)) t = 'winter';
   if (new URLSearchParams(location.search).get('host') === 'extension' && t === 'clear') t = 'winter';
   document.documentElement.setAttribute('data-theme', t);
   try {
@@ -1551,6 +1551,7 @@ kbd{border-radius:8px;border-color:var(--line);background:var(--tint)}
   color-scheme:dark;--bg:#0b1821;--panel:#122631;--tint:#19313e;--user:#203c4c;--code:#08141c;--chip-on:#244454;--line:#345160;--edge:#7898aa;--text:#eff7fc;--muted:#bed2df;--accent:#b1ddf5;--on-accent:#102c3c;--err:#ffb9b1;--warn:#f4d199;--err-tint:#3d252d;--warn-tint:#383020;--focus:#7898aa;--pop:var(--panel)}
 :root[data-theme=winter]{--bg:#0b1821;--panel:#122631;--tint:#19313e;--user:#203c4c;--code:#08141c;--chip-on:#244454;--line:#345160;--edge:#7898aa;--text:#eff7fc;--muted:#bed2df;--accent:#b1ddf5;--on-accent:#102c3c;--err:#ffb9b1;--warn:#f4d199;--err-tint:#3d252d;--warn-tint:#383020;--focus:#7898aa;--pop:var(--panel)}
 :root[data-theme=galaxy]{--bg:#100e1c;--panel:#1d1930;--tint:#29213e;--user:#38294f;--code:#0d0b17;--chip-on:#40305b;--line:#4b3b60;--edge:#a08db9;--text:#f6f0ff;--muted:#d0bfdf;--accent:#dfbbfb;--on-accent:#2a153b;--err:#ffb9c4;--warn:#f6d39d;--err-tint:#402330;--warn-tint:#39301f;--focus:#a08db9;--pop:var(--panel)}
+ :root[data-theme=cat]{--bg:#0b1118;--panel:#151f2b;--tint:#1b2b3a;--user:#243b4d;--code:#080e15;--chip-on:#294557;--line:#354b5e;--edge:#829eaf;--text:#edf6fd;--muted:#bed0df;--accent:#b4d9ef;--on-accent:#102b3e;--err:#ffb9bd;--warn:#f1d1a0;--err-tint:#3b242c;--warn-tint:#353021;--focus:#829eaf;--pop:var(--panel)}
 :root[data-theme=clear]{--accent:#b1ddf5;--on-accent:#102c3c;--pop:rgb(15 25 34 / .96);--tint:var(--pop);--user:rgb(29 49 63 / .96);--chip-on:rgb(29 49 63 / .96);--text:#eff7fc;--muted:#bed2df}
 :root[data-theme=clear][data-page=light]{--accent:#1d536c;--on-accent:#fff;--pop:rgb(245 250 254 / .97);--tint:var(--pop);--user:rgb(221 236 246 / .97);--chip-on:rgb(221 236 246 / .97);--text:#152e3d;--muted:#3b5768;--edge:#617d8e;--err:#9e2f28;--warn:#7a4800;--err-tint:#ffe4df;--warn-tint:#fbeed7}
 body{isolation:isolate;font-size:calc(var(--base-size) * var(--text-scale));font-family:var(--font)}
@@ -1585,10 +1586,11 @@ header{background:color-mix(in srgb,var(--panel) 94%,transparent);border:0;box-s
 #sheet,#hist,#pdfs,#wrap,#ink{background:var(--bg)}
 #sheet{--fs:calc(13.5px * var(--text-scale));--fh:calc(12px * var(--text-scale))}
 #sheet h3{font-size:calc(13px * var(--text-scale))}.sh,.hhead,.phead{background:var(--bg)}
-#sheet .themes{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#sheet .themes{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #sheet .sw{padding:5px;border-radius:18px}#sheet .sw .pv{height:88px;border-radius:14px;background-size:cover;background-position:center}
 #sheet .sw[data-t=winter] .pv{background:#0b1821}
 #sheet .sw[data-t=galaxy] .pv{background:#100e1c}
+#sheet .sw[data-t=cat] .pv{background:#0b1118}
 #sheet .sw[data-t=clear] .pv{background:repeating-conic-gradient(#213543 0 25%,#172631 0 50%) 0 0/12px 12px}
 #sheet .sw .nm{font-size:calc(12px * var(--text-scale))}#sheet .sw .ds{font-size:calc(11px * var(--text-scale));line-height:1.35}
 .ascii-preview{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -1796,6 +1798,12 @@ body.min #botCursor,body.min #wallpaper{display:none!important}
             <div class="row s"><div class="rt"><label class="rl" for="cursorStyle">Cursor style</label></div><div class="rc"><select id="cursorStyle"><option value="glove">Cartoon glove</option><option value="pointer">Soft pointer</option></select></div></div>
             <div class="row s"><div class="rt"><label class="rl" for="cursorSpeed">Cursor movement</label><span class="rh">Reduced motion is always respected.</span></div><div class="rc"><select id="cursorSpeed"><option value="quick">Quick</option><option value="gentle">Gentle</option></select></div></div>
           </div></section>
+          <section class="sec" id="catThemeSec" hidden><h3>Your curious shadow</h3><div class="card">
+            <div class="row"><div class="rt"><b class="rl" id="catVisibleLbl">Show the cat</b><span class="rh">A wide-eyed black cat that keeps you company without catching your clicks.</span></div><div class="rc"><button class="tg" id="catVisible" type="button" role="switch" aria-checked="true" aria-labelledby="catVisibleLbl"></button></div></div>
+            <div class="row"><div class="rt"><b class="rl" id="catFollowLbl">Follow the cursor</b><span class="rh">Keep the cat nearby as you move. Reduced motion lets it watch from one spot.</span></div><div class="rc"><button class="tg" id="catFollow" type="button" role="switch" aria-checked="true" aria-labelledby="catFollowLbl"></button></div></div>
+            <div class="row"><div class="rt"><b class="rl" id="catReactLbl">Play with the page</b><span class="rh">Looks around, blinks, pounces after clicks and perks up while you scroll or type.</span></div><div class="rc"><button class="tg" id="catReact" type="button" role="switch" aria-checked="true" aria-labelledby="catReactLbl"></button></div></div>
+            <div class="row"><div class="rt"><label class="rl" for="catSize">Cat size</label></div><div class="rc"><select id="catSize"><option value="0.85">Small</option><option value="1">Medium</option><option value="1.2">Large</option></select></div></div>
+          </div><p class="fine" id="catHostNote" hidden>For the cat to follow you onto the page as well, get the latest bookmark from the homepage. It can already play inside Pagebot.</p></section>
           <section class="sec"><h3>Motion</h3>
             <div class="card"><div class="row s"><div class="rt"><b class="rl" id="motLbl">Movement</b><span class="rh">Less turns off fades, slides and companion movement to save power. “Match my device” follows your device’s setting.</span></div><div class="rc"><div class="seg" id="motionSeg" role="radiogroup" aria-labelledby="motLbl"></div></div></div></div></section>
           <section class="sec"><h3>Reading</h3>
@@ -2178,8 +2186,8 @@ const fromHost = e => {
   const d = e.data || {};
   if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); }
   else if (d.type === 'restore') { setMin(false); claim(); }
-  else if (d.type === 'open') { asciiWallpaper?.refresh(); petHostVisible(true); claim(); if (opening) opening = false; else refreshOnOpen(); if (histOpen) loadHist(); } // history left open while the panel was hidden gets fresh
-  else if (d.type === 'hidden') { appCursor.hide(); asciiWallpaper?.pause(); opening = false; petHostVisible(false); release(); }
+  else if (d.type === 'open') { catHidden = false; catHostSig = ''; syncCatTheme(); asciiWallpaper?.refresh(); petHostVisible(true); claim(); if (opening) opening = false; else refreshOnOpen(); if (histOpen) loadHist(); } // history left open while the panel was hidden gets fresh
+  else if (d.type === 'hidden') { catHidden = true; syncCatTheme(); appCursor.hide(); asciiWallpaper?.pause(); opening = false; petHostVisible(false); release(); }
   else if (d.type === 'sel') setSel(String(d.text || ''));
 };
 addEventListener('message', fromHost);
@@ -2197,6 +2205,7 @@ const THEMES = [
   ['clear', 'Clear', 'transparent', '#b1ddf5', 'transparent', '#eff7fc'],
   ['winter', 'Winter', '#0b1821', '#b1ddf5', '#203c4c', '#eff7fc'],
   ['galaxy', 'Galaxy', '#100e1c', '#dfbbfb', '#38294f', '#f6f0ff'],
+  ['cat', 'Cat', '#0b1118', '#b4d9ef', '#243b4d', '#edf6fd'],
 ];
 const light = matchMedia('(prefers-color-scheme: light)');
 const resolveTheme = t => extensionHost && t === 'clear' ? 'winter' : THEMES.some(x => x[0] === t) ? t : 'winter';
@@ -2234,7 +2243,7 @@ function syncClear(recheck) {
     root.dataset.page = r.light ? 'light' : 'dark'; applyAppearance();
   });
 }
-const THEME_NOTE = { clear: 'The page shines through', winter: 'Snow & blue mist', galaxy: 'Violet & starlight' };
+const THEME_NOTE = { clear: 'The page shines through', winter: 'Snow & blue mist', galaxy: 'Violet & starlight', cat: 'A curious little shadow' };
 for (const [key, name, bg, acc, user, text] of THEMES) {
   const b = el('button', 'sw', '<span class="pv"><i></i><u></u><b></b></span><span class="nm"></span><span class="ds"></span>');
   b.type = 'button'; b.dataset.t = key; b.title = name;
@@ -2249,7 +2258,7 @@ syncClear(); // the theme painted on the first frame may already be glass or cle
 
 // ---- browser-local appearance: bounded values, one versioned record, no account or chat data ----
 const APPEARANCE_KEY = 'pb_appearance_v1';
-const APPEARANCE_DEFAULTS = { wallpaper: 'theme', art: null, dim: 30, blur: 0, transparency: 6, font: 'inter', size: 14, accent: '', cursor: true, cursorStyle: 'glove', cursorSpeed: 'quick', reactive: true };
+const APPEARANCE_DEFAULTS = { wallpaper: 'theme', art: null, dim: 30, blur: 0, transparency: 6, font: 'inter', size: 14, accent: '', cursor: true, cursorStyle: 'glove', cursorSpeed: 'quick', reactive: true, catVisible: true, catFollow: true, catReact: true, catSize: 1 };
 const FONT_STACKS = { inter: 'Inter,ui-sans-serif,system-ui,sans-serif', rounded: 'ui-rounded,"SF Pro Rounded",Inter,system-ui,sans-serif', humanist: 'Verdana,"Trebuchet MS",Inter,sans-serif', serif: 'Georgia,"Times New Roman",serif' };
 function validAscii(art) {
   return !!art && Number.isInteger(art.cols) && art.cols >= 16 && art.cols <= 192 && Array.isArray(art.lines) && art.lines.length > 0 && art.lines.length <= 192 && art.lines.every(line => typeof line === 'string' && line.length === art.cols && /^[ .:\-=+*#%@]+$/.test(line));
@@ -2270,6 +2279,8 @@ function cleanAppearance(raw) {
   if (typeof p.cursor === 'boolean') a.cursor = p.cursor;
   if (typeof p.accent === 'string' && /^#[\da-f]{6}$/i.test(p.accent)) a.accent = p.accent;
   if (validAscii(p.art)) a.art = p.art;
+  for (const key of ['catVisible', 'catFollow', 'catReact']) if (typeof p[key] === 'boolean') a[key] = p[key];
+  if ([.85, 1, 1.2].includes(p.catSize)) a.catSize = p.catSize;
   if (typeof p.reactive === 'boolean') a.reactive = p.reactive;
   if (a.wallpaper === 'custom' && !a.art) a.wallpaper = 'theme';
   return a;
@@ -2278,6 +2289,8 @@ function readAppearance() { try { return cleanAppearance(JSON.parse(store.get(AP
 let appearance = readAppearance();
 let wallpaperRevision = 0;
 let asciiWallpaper = null;
+let catLocal = null, catHostSig = '', catInside = true, catHidden = false, catSeq = 0;
+const catEpoch = performance.timeOrigin;
 // The accent can be any colour. Choose the foreground with the larger measured WCAG contrast.
 function accentInk(hex) {
   const rgb = hex.slice(1).match(/../g).map(x => parseInt(x, 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
@@ -2300,7 +2313,7 @@ function applyAppearance() {
     s.setProperty('--text-accent', '#' + safe.map(x => x.toString(16).padStart(2, '0')).join(''));
   } else s.removeProperty('--text-accent');
   if (extensionHost) tell('appearance', { theme: root.dataset.theme, accent: a.accent, ink: a.accent ? accentInk(a.accent) : '', font: a.font });
-  renderAppearance();
+  renderAppearance(); syncCatTheme();
 }
 function saveAppearance(patch) {
   const next = cleanAppearance({ ...appearance, ...patch });
@@ -2315,6 +2328,11 @@ function renderAppearance() {
   $('#wallpaperDimValue').value = appearance.dim + '%'; $('#wallpaperBlurValue').value = appearance.blur + ' px'; $('#surfaceTransparencyValue').value = appearance.transparency + '%';
   $('#wallpaperRemove').hidden = !appearance.art;
   $('#wallpaperPreset option[value=custom]').hidden = !appearance.art;
+  $('#catThemeSec').hidden = prefs.theme !== 'cat';
+  for (const [id, key] of [['catVisible','catVisible'],['catFollow','catFollow'],['catReact','catReact']]) $('#' + id).setAttribute('aria-checked', String(appearance[key]));
+  $('#catSize').value = String(appearance.catSize);
+  $('#catHostNote').hidden = extensionHost && ver >= 16 || hostV >= 16 || standalone;
+  if (extensionHost && ver < 16) $('#catHostNote').textContent = 'Download and reload the latest extension for the cat to play on the page too.';
   $('#wallpaperReact').setAttribute('aria-checked', String(appearance.reactive));
   $('#cursorTog').setAttribute('aria-checked', String(appearance.cursor));
   $('#cursorStyle').disabled = $('#cursorSpeed').disabled = !appearance.cursor;
@@ -2324,6 +2342,8 @@ function renderAppearance() {
 for (const [id, key, numeric] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim', true], ['wallpaperBlur', 'blur', true], ['surfaceTransparency', 'transparency', true], ['fontChoice', 'font'], ['textSize', 'size', true], ['cursorStyle', 'cursorStyle'], ['cursorSpeed', 'cursorSpeed'], ['accentColor', 'accent']]) {
   $('#' + id).addEventListener(numeric || id === 'accentColor' ? 'input' : 'change', e => { if (key === 'wallpaper') wallpaperRevision++; saveAppearance({ [key]: numeric ? +e.target.value : e.target.value }); });
 }
+for (const key of ['catVisible', 'catFollow', 'catReact']) $('#' + key).onclick = () => saveAppearance({ [key]: !appearance[key] });
+$('#catSize').onchange = e => saveAppearance({ catSize: +e.target.value });
 $('#wallpaperReact').onclick = () => { if (saveAppearance({ reactive: !appearance.reactive })) asciiWallpaper.clear(); };
 $('#cursorTog').onclick = () => saveAppearance({ cursor: !appearance.cursor });
 $('#accentReset').onclick = () => saveAppearance({ accent: '' });
@@ -2354,6 +2374,141 @@ $('#appearanceReset').onclick = () => {
 };
 addEventListener('storage', e => { if (e.key === APPEARANCE_KEY || e.key === null) { wallpaperRevision++; appearance = readAppearance(); applyAppearance(); appCursor.hide(); } });
 
+/* BEGIN SHARED CAT COMPANION */
+function createCatCompanion(doc, options) {
+  var win = doc.defaultView, canvas = doc.createElement('canvas'), g = canvas.getContext('2d');
+  var cfg = { follow: true, react: true, calm: false, size: 1, visible: true }, raf = 0, idle = 0, last = 0, until = 0, mode = 'idle';
+  var x = 20, y = 20, tx = 20, ty = 20, px = 80, py = 80, look = 0, gazeY = 0, alive = true, frames = 0;
+  var w = 132, h = 120, started = false, pointerAt = 0;
+  canvas.id = options.id || '__pagebot_cat'; canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.cssText = 'all:initial;position:fixed;left:0;top:0;pointer-events:none!important;z-index:2147483645;filter:drop-shadow(0 2px 2px #07111b);contain:layout style;';
+  (options.mount || doc.documentElement).appendChild(canvas);
+  function bound(n, a, b) { return Math.max(a, Math.min(Math.max(a, b), n)); }
+  function bounds() {
+    tx = bound(tx, 0, win.innerWidth - w); ty = bound(ty, 0, win.innerHeight - h);
+    x = bound(x, 0, win.innerWidth - w); y = bound(y, 0, win.innerHeight - h);
+  }
+  function draw(now) {
+    if (until && now >= until) { mode = 'idle'; until = 0; }
+    frames++; canvas.dataset.frames = String(frames); canvas.dataset.state = mode;
+    canvas.dataset.look = look.toFixed(2) + ',' + gazeY.toFixed(2);
+    canvas.style.setProperty('transform', 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0)', 'important');
+    var dpr = Math.min(win.devicePixelRatio || 1, 2), hop = mode === 'pounce' ? Math.sin(bound((until - now) / 650, 0, 1) * Math.PI) * 8 : mode === 'scroll' ? 3 : 0;
+    g.setTransform(dpr * cfg.size, 0, 0, dpr * cfg.size, 0, 0); g.clearRect(0, 0, 132, 120);
+    g.font = '8px ui-monospace,SFMono-Regular,Menlo,monospace'; g.textBaseline = 'top';
+    var blink = mode === 'blink' || mode === 'nap', paw = mode === 'type' || mode === 'pounce', row, col, a, b, head, ear, body, tail, eye, pupil, ink, glyph, cx, cy;
+    for (row = 0; row < 17; row++) for (col = 0; col < 23; col++) {
+      a = col - 11; b = row - 6;
+      head = a * a / 64 + b * b / 15 < 1;
+      ear = row >= 1 && row <= 5 && (col >= 3 && col <= 7 - (5 - row) * .6 || col <= 19 && col >= 15 + (5 - row) * .6);
+      body = a * a / 43 + (row - 11) * (row - 11) / 25 < 1;
+      tail = row >= 12 && row < 16 && col > 16 && ((col - 18) * (col - 18) + (row - 14) * (row - 14) < 16);
+      if (!head && !ear && !body && !tail) continue;
+      glyph = (row + col) % 3 === 0 ? '#' : '@'; ink = '#182b3a';
+      if (head && a * a / 64 + b * b / 15 > .72 || ear && (col === 3 || col === 19) || body && a * a / 43 + (row - 11) * (row - 11) / 25 > .7) { ink = '#5d7e96'; glyph = ':'; }
+      for (eye = 0; eye < 2; eye++) {
+        cx = eye ? 15 : 7; cy = 6;
+        if ((col - cx) * (col - cx) / 7 + (row - cy) * (row - cy) / 3 < 1) {
+          if (blink) { glyph = row === 6 ? '-' : ' '; ink = '#b9def5'; }
+          else {
+            ink = '#8fbad5'; glyph = '@';
+            pupil = (col - cx - look * 1.2) * (col - cx - look * 1.2) / 1.8 + (row - cy - gazeY * .6) * (row - cy - gazeY * .6) / 2.6 < 1;
+            if (pupil) { ink = '#07111b'; glyph = '@'; }
+            if (col === cx - 1 && row === 5) { ink = '#f1fbff'; glyph = '*'; }
+          }
+        }
+      }
+      if (row === 9 && col === 11) { ink = '#9bb5c9'; glyph = 'v'; }
+      if (row === 10 && col >= 10 && col <= 12) { ink = '#8ea9bf'; glyph = col === 11 ? 'w' : '-'; }
+      if (row === 15 && (col === 7 || col === 15)) { ink = '#7794aa'; glyph = paw ? '^' : '_'; }
+      g.fillStyle = ink; g.fillText(glyph, col * 5.6, row * 6.1 + 8 - hop);
+    }
+    g.fillStyle = '#8aa6bd';
+    g.fillText('---', 0, 48 - hop); g.fillText('---', 111, 48 - hop);
+    if (mode === 'happy') { g.fillStyle = '#cce9fa'; g.fillText('*', 13, 8); g.fillText('+', 114, 19); }
+  }
+  function schedule() { if (alive && cfg.visible && !doc.hidden && !raf) raf = win.requestAnimationFrame(frame); }
+  function frame(now) {
+    raf = 0; if (!alive || !cfg.visible || doc.hidden) return;
+    if (last && now - last < 30) return schedule(); last = now;
+    bounds();
+    var moving = !cfg.calm && cfg.follow && Math.hypot(tx - x, ty - y) > .7;
+    if (moving) { x += (tx - x) * .16; y += (ty - y) * .16; }
+    if (now - pointerAt < 2000) { look = bound((px - x - w / 2) / 60, -1, 1); gazeY = bound((py - y - h / 2) / 60, -1, 1); }
+    if (until && now >= until) { mode = 'idle'; until = 0; }
+    draw(now);
+    if (moving || until > now && !cfg.calm) schedule();
+  }
+  function blinkLater() {
+    win.clearTimeout(idle);
+    if (!alive || !cfg.visible || cfg.calm || !cfg.react || doc.hidden) return;
+    idle = win.setTimeout(function () { look = Math.random() * 1.6 - .8; gazeY = Math.random() * .6 - .3; reaction('blink'); blinkLater(); }, 3200 + Math.random() * 2400);
+  }
+  function reaction(kind) {
+    if (!cfg.react || cfg.calm || !cfg.visible || doc.hidden) return;
+    mode = kind; until = win.performance.now() + (kind === 'blink' ? 150 : kind === 'type' ? 350 : 650); schedule();
+  }
+  function pointer(e) {
+    if (!cfg.visible || doc.hidden) return;
+    px = e.clientX; py = e.clientY; pointerAt = win.performance.now();
+    look = bound((px - x - w / 2) / 100, -1, 1); gazeY = bound((py - y - h / 2) / 80, -1, 1);
+    if (cfg.follow && !cfg.calm) {
+      tx = px + (px > win.innerWidth - w - 42 ? -w - 32 : 32);
+      ty = py + (py > win.innerHeight - h - 35 ? -h - 24 : 24); bounds();
+    }
+    if (cfg.calm) draw(win.performance.now()); else schedule();
+  }
+  function aim(e) { if (!e.isTrusted && e.target && e.target.getBoundingClientRect) { var r = e.target.getBoundingClientRect(); pointer({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }); } else pointer(e); }
+  function click(e) { aim(e); reaction('pounce'); }
+  function scroll() { reaction('scroll'); }
+  function input(e) { if (!e.isTrusted && e.target && e.target.getBoundingClientRect) aim(e); reaction('type'); }
+  function resize() { bounds(); draw(win.performance.now()); }
+  function visibility() {
+    win.cancelAnimationFrame(raf); raf = 0; win.clearTimeout(idle);
+    if (!doc.hidden && cfg.visible) { draw(win.performance.now()); blinkLater(); }
+  }
+  function update(next) {
+    for (var key of ['follow', 'react', 'calm', 'visible']) if (typeof next[key] === 'boolean') cfg[key] = next[key];
+    if (next.size === .85 || next.size === 1 || next.size === 1.2) cfg.size = next.size;
+    w = 132 * cfg.size; h = 120 * cfg.size;
+    var dpr = Math.min(win.devicePixelRatio || 1, 2); canvas.width = Math.ceil(w * dpr); canvas.height = Math.ceil(h * dpr); canvas.style.setProperty('width', w + 'px', 'important'); canvas.style.setProperty('height', h + 'px', 'important');
+    canvas.style.setProperty('display', cfg.visible ? 'block' : 'none', 'important');
+    if (!started) { x = tx = Math.max(0, win.innerWidth - w - 20); y = ty = Math.max(0, win.innerHeight - h - 140); started = true; }
+    if (cfg.calm || !cfg.react) { mode = 'idle'; until = 0; }
+    bounds(); win.cancelAnimationFrame(raf); raf = 0;
+    if (cfg.visible) { draw(win.performance.now()); blinkLater(); if (until && !cfg.calm) schedule(); } else win.clearTimeout(idle);
+    if (next.mood) reaction(next.mood === 'working' ? 'type' : next.mood === 'done' ? 'happy' : 'blink');
+  }
+  doc.addEventListener('pointermove', pointer, { passive: true }); doc.addEventListener('click', click, { passive: true });
+  doc.addEventListener('scroll', scroll, { passive: true, capture: true }); doc.addEventListener('input', input, { passive: true });
+  doc.addEventListener('visibilitychange', visibility); win.addEventListener('resize', resize);
+  update(options);
+  return { update: update, element: canvas, react: reaction, destroy: function () {
+    alive = false; win.cancelAnimationFrame(raf); win.clearTimeout(idle);  canvas.remove();
+    doc.removeEventListener('pointermove', pointer); doc.removeEventListener('click', click); doc.removeEventListener('scroll', scroll, true); doc.removeEventListener('input', input);
+    doc.removeEventListener('visibilitychange', visibility); win.removeEventListener('resize', resize);
+  } };
+}
+/* END SHARED CAT COMPANION */
+function syncCatTheme() {
+  const on = prefs.theme === 'cat' && appearance.catVisible && !minimized && !catHidden;
+  const settings = { follow: appearance.catFollow, react: appearance.catReact, calm, size: appearance.catSize };
+  if (on) {
+    if (!catLocal) { catInside = document.documentElement.matches(':hover'); catLocal = createCatCompanion(document, { ...settings, id: 'catCompanion', mount: body, visible: catInside }); }
+    catLocal.update({ ...settings, visible: catInside });
+  } else { catLocal?.destroy(); catLocal = null; }
+  if ((extensionHost && ver >= 16 || hostV >= 16) && (on || catHostSig)) {
+    const input = { ...settings, on, visible: on && !catInside }, signature = JSON.stringify(input);
+    if (signature !== catHostSig) { catHostSig = signature; ask('tool', { name: 'cat', input: { ...input, epoch: catEpoch, serial: ++catSeq } }).catch(() => {}); }
+  }
+}
+function catMood(mood) {
+  if (prefs.theme !== 'cat' || !appearance.catVisible || !appearance.catReact || calm || minimized || catHidden) return;
+  catLocal?.react(mood === 'done' ? 'happy' : mood === 'working' ? 'type' : 'blink');
+}
+document.addEventListener('pointerenter', () => { catInside = true; syncCatTheme(); });
+document.addEventListener('pointerleave', () => { catInside = false; syncCatTheme(); });
+document.addEventListener('pbmotion', () => syncCatTheme());
 // A passive cartoon hand: moves only for real app changes or live action steps. No idle tour or synthetic input.
 const appCursor = (() => {
   const cursor = $('#botCursor'), glove = cursor.querySelector('.cursor-hand'); let timer = 0, frame = 0, queued = null;
@@ -2438,7 +2593,7 @@ function createAsciiWallpaper() {
       const w = Math.round(pv.clientWidth), h = Math.round(pv.clientHeight), data = assets[key]; if (!w || !h || !data) continue;
       const signature = w + 'x' + h; if (pv.dataset.signature === signature) continue; pv.dataset.signature = signature;
       pv.width = w; pv.height = h;
-      draw(pv.getContext('2d'), sample(data, w, h, 3.6, 7), w, h, 3.6, 7, key === 'winter' ? '#b1ddf5' : '#dfbbfb');
+      draw(pv.getContext('2d'), sample(data, w, h, 3.6, 7), w, h, 3.6, 7, key === 'cat' ? '#b4d9ef' : key === 'winter' ? '#b1ddf5' : '#dfbbfb');
     }
   }
   const refresh = () => { if (!frame && !document.hidden && !minimized) frame = requestAnimationFrame(paint); };
@@ -2454,12 +2609,12 @@ function createAsciiWallpaper() {
   document.addEventListener('pbmotion', () => { point = null; refresh(); });
   document.addEventListener('visibilitychange', () => document.hidden ? pause() : refresh());
   const observer = new ResizeObserver(refresh); observer.observe($('#wallpaper'));
-  for (const key of ['winter', 'galaxy']) {
+  for (const key of ['winter', 'galaxy', 'cat']) {
     const pv = document.createElement('canvas'); pv.className = 'ascii-preview'; pv.setAttribute('aria-hidden', 'true');
     $(`.sw[data-t=${key}] .pv`).prepend(pv); previews.push({ canvas: pv, key }); observer.observe(pv.parentElement);
   }
   fetch('/assets/wallpapers.json').then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(data => {
-    for (const key of ['winter', 'snowcat', 'galaxy', 'nebula']) if (validAscii(data[key])) assets[key] = data[key];
+    for (const key of ['winter', 'snowcat', 'galaxy', 'nebula', 'cat']) if (validAscii(data[key])) assets[key] = data[key];
     refresh();
   }).catch(() => { $('#wallpaperStatus').textContent = 'Couldn’t load the ASCII wallpaper. Your theme and controls still work.'; });
   refresh(); return { refresh, react, pause, clear };
@@ -3107,6 +3262,7 @@ $('#newBtn').onclick = startNewChat;
 // Screen sharing stays on when the panel closes, so the next screenshot doesn't ask again. It ends when you stop it
 // (+ menu or Chrome's own bar), log out, or leave the page.
 function closePanel() {
+  catHidden = true; syncCatTheme();
   appCursor.hide(); asciiWallpaper?.pause();
   if (actRun) ctrl?.abort(); // an answer acting on the page stops when you close the panel
   if (embedded) { release(); tell('close'); } // the bookmarklet answers with "hidden" once it has faded out
@@ -4532,12 +4688,13 @@ for (const [head, rows] of KEYS) {
 const hd = $('header');
 if (hostV2) { $('#minBtn').hidden = false; body.classList.add('movable'); }
 function setStatus() {
+  catMood(busy ? 'working' : 'done');
   $('#mstat').className = 'mstat' + (minimized && busy ? ' busy' : minimized && unseen ? ' new' : '');
   petState();
 }
 function setMin(on) {
   if (!hostV2 || minimized === on) return;
-  minimized = on; appCursor.hide(); asciiWallpaper?.pause(); body.classList.toggle('min', on);
+  minimized = on; syncCatTheme(); appCursor.hide(); asciiWallpaper?.pause(); body.classList.toggle('min', on);
   $('#minBtn').title = on ? 'Expand' : 'Minimize';
   if (on) { closeSheet(); closeHistory(); closeMenus(); release(); } else unseen = false;
   const asPet = on ? petOn() : petMode;

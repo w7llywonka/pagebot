@@ -52,3 +52,5 @@ The shared chat interface bundles Inter Variable by Rasmus Andersson (https://rs
 ## Theme reference images
 
 The ASCII grids in `public/assets/wallpapers.json` derive from the Winter forest and Galaxy references supplied by the repository owner. The Snow cat grid is a stylized ASCII interpretation of the additional winter reference. Original raster reference pictures are not bundled.
+
+The Cat theme portrait and moving companion are original ASCII interpretations of the owner's wide-eyed black-cat reference. No raster copy of the photo is bundled.

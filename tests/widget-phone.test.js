@@ -14,7 +14,7 @@ let browser;
 before(async () => { if (chromium) browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] }); });
 after(async () => { await browser?.close(); });
 
-async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced = false, dpr = 1 } = {}) {
+async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced = false, dpr = 1, bookmark = 15 } = {}) {
   const context = await browser.newContext({ viewport: { width: Math.max(1000, width + 80), height: 900 }, deviceScaleFactor: dpr, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   context.setDefaultTimeout(6000);
   const state = { errors: [], acts: [], requests: [], prefs: { theme, model: 'haiku', web: false, actions: true } };
@@ -54,7 +54,7 @@ async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced =
   const page = await context.newPage(); page.on('pageerror', e => state.errors.push(e.message));
   async function mount(p = page) {
     await p.goto('https://news.example.test/article');
-    await p.evaluate(source.replaceAll('__ORIGIN__', ORIGIN).replaceAll('__VERSION__', '15').replace(/\n\s*/g, ''));
+    await p.evaluate(source.replaceAll('__ORIGIN__', ORIGIN).replaceAll('__VERSION__', String(bookmark)).replace(/\n\s*/g, ''));
     const frame = await p.locator('#__pagebot').elementHandle().then(h => h.contentFrame());
     await frame.locator('#q').waitFor({ state: 'visible' });
     await p.evaluate(w => { const P = window.__pb; P.w = w; P.h = 780; P.place(1); }, width);
@@ -89,7 +89,7 @@ for (const width of [300, 390, 720]) browserTest(`phone appearance fits ${width}
     assert.equal(actual.theme, theme); assert.ok(actual.overflow <= 1, JSON.stringify(actual)); assert.equal(actual.blur, 'blur(0px)'); colors.push(actual);
   }
   for (const key of ['header', 'button', 'settings', 'card']) assert.notEqual(colors[0][key], colors[1][key], key + ' follows theme');
-  assert.deepEqual(await f.frame.locator('.sw .nm').allTextContents(), ['Clear', 'Winter', 'Galaxy']);
+  assert.deepEqual(await f.frame.locator('.sw .nm').allTextContents(), ['Clear', 'Winter', 'Galaxy', 'Cat']);
 });
 
 browserTest('wallpaper, font, size, accent, surfaces and cursor preferences survive a fresh frame', async t => {
@@ -212,4 +212,60 @@ browserTest('Clear keeps its transparent background while the picker still previ
     const c = document.querySelector('.sw[data-t=winter] canvas');
     return c.width > 1 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0);
   });
+});
+
+browserTest('Cat follows and looks at the cursor on the actual page, then reacts without intercepting controls', async t => {
+  const f = await fixture(t, { theme: 'cat', bookmark: 16 });
+  await f.page.mouse.move(70, 130);
+  await f.page.locator('#__pagebot_cat').waitFor({ state: 'visible' });
+  await f.page.mouse.move(71, 131);
+  await f.page.waitForFunction(() => document.querySelector('#__pagebot_cat').getBoundingClientRect().x < 200);
+  const first = await f.page.locator('#__pagebot_cat').boundingBox();
+  await f.page.mouse.move(330, 250);
+  await f.page.waitForFunction(x => document.querySelector('#__pagebot_cat').getBoundingClientRect().x > x + 30, first.x);
+  const look = await f.page.locator('#__pagebot_cat').getAttribute('data-look');
+  await f.page.mouse.move(20, 30);
+  await f.page.waitForFunction(v => document.querySelector('#__pagebot_cat').dataset.look !== v, look);
+  assert.equal(await f.page.locator('#__pagebot_cat').evaluate(e => getComputedStyle(e).pointerEvents), 'none');
+  await f.page.locator('#go').click();
+  await f.page.locator('#__pagebot_cat[data-state=pounce]').waitFor();
+  assert.equal(await f.page.evaluate(() => window.clicks), 1, 'the real page button still receives the click');
+  await f.page.locator('#name').fill('Hello cat');
+  await f.page.locator('#__pagebot_cat[data-state=type]').waitFor();
+  await f.page.evaluate(() => document.dispatchEvent(new Event('scroll')));
+  await f.page.locator('#__pagebot_cat[data-state=scroll]').waitFor();
+  await f.frame.locator('#q').click();
+  await f.frame.locator('#catCompanion').waitFor({ state: 'visible' });
+  await f.page.locator('#__pagebot_cat').waitFor({ state: 'hidden' });
+});
+
+browserTest('Cat motion controls persist, reduced motion stays put, and switching themes removes its listeners and overlay', async t => {
+  const f = await fixture(t, { theme: 'cat', bookmark: 16, reduced: true });
+  await f.page.mouse.move(130, 160); await f.page.locator('#__pagebot_cat').waitFor({ state: 'visible' });
+  const at = await f.page.locator('#__pagebot_cat').evaluate(e => e.style.transform);
+  await f.page.mouse.move(380, 340); await f.page.waitForTimeout(100);
+  assert.equal(await f.page.locator('#__pagebot_cat').evaluate(e => e.style.transform), at);
+  const frames = await f.page.locator('#__pagebot_cat').getAttribute('data-frames');
+  await f.page.waitForTimeout(200);
+  assert.equal(await f.page.locator('#__pagebot_cat').getAttribute('data-frames'), frames, 'no idle animation loop in reduced motion');
+  await f.settings(); await f.frame.locator('#catFollow').click(); await f.frame.locator('#catReact').click(); await f.frame.locator('#catSize').selectOption('0.85');
+  const saved = await f.saved(); assert.equal(saved.catFollow, false); assert.equal(saved.catReact, false); assert.equal(saved.catSize, .85);
+  await f.frame.locator('.sw[data-t=winter]').click();
+  await f.page.locator('#__pagebot_cat').waitFor({ state: 'detached' }); assert.equal(await f.frame.locator('#catCompanion').count(), 0);
+  await f.frame.locator('.sw[data-t=cat]').click(); await f.frame.locator('#catVisible').click();
+  assert.equal(await f.frame.locator('#catCompanion').count(), 0);
+  const frame = await f.mount(); assert.equal((await f.saved(frame)).catVisible, false);
+});
+
+browserTest('Cat is paused while the original minimized pet is active and after the bookmarklet closes', async t => {
+  const f = await fixture(t, { theme: 'cat', bookmark: 16 });
+  await f.frame.locator('#q').click(); await f.frame.locator('#catCompanion').waitFor({ state: 'visible' });
+  await f.frame.locator('#minBtn').click();
+  assert.equal(await f.frame.locator('#pet').isVisible(), true);
+  assert.equal(await f.frame.locator('#catCompanion').count(), 0);
+  await f.page.locator('#__pagebot_cat').waitFor({ state: 'detached' });
+  await f.frame.locator('#pet').click(); await f.frame.locator('#q').waitFor({ state: 'visible' });
+  await f.frame.locator('#closeBtn').click();
+  await f.page.locator('#__pagebot_cat').waitFor({ state: 'detached' });
+  assert.equal(await f.frame.locator('#catCompanion').count(), 0);
 });

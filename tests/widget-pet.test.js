@@ -13,7 +13,7 @@ const browserTest = chromium ? test : test.skip;
 const widget = await readFile(new URL('../public/widget.html', import.meta.url), 'utf8');
 const bookmarkletSource = await readFile(new URL('../bookmarklet.js', import.meta.url), 'utf8');
 const ORIGIN = 'https://pagebot.example.test';
-const THEMES = ['clear', 'winter', 'galaxy'];
+const THEMES = ['clear', 'winter', 'galaxy', 'cat'];
 // Elthen's original Idle frame 0, translated by (-3, -9) in a transparent 26×26 canvas. Calculated
 // independently from the downloaded PNG, with fully transparent RGB normalized as Canvas does.
 const ELTHEN_IDLE_SHA256 = '8cf80a80b8df1a5857b62e077f26504a9b67c80505fde038d79bb606fe3b69e3';
@@ -527,7 +527,7 @@ browserTest('hovering the panda makes it wave and look toward the pointer; left 
   await cv.locator('xpath=self::*[@data-state="wake" or @data-state="idle"]').waitFor({ timeout: 2000 });
 });
 
-browserTest('all three themes show the whole panda, unclipped, in a see-through frame', async t => {
+browserTest('all four themes show the whole panda, unclipped, in a see-through frame', async t => {
   for (const theme of THEMES) {
     const f = await fixture(t, { reduced: true, theme, store: { pb_theme: theme } });
     await f.minimize();

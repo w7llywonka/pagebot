@@ -19,8 +19,8 @@ function failures(name, t, base) {
   return out;
 }
 
-test('the palette reads the real tokens: Winter and Galaxy are listed and fully defined', () => {
-  assert.deepEqual(SOLID, ['winter', 'galaxy']);
+test('the palette reads the real tokens: Winter, Galaxy and Cat are listed and fully defined', () => {
+  assert.deepEqual(SOLID, ['winter', 'galaxy', 'cat']);
   for (const name of SOLID) {
     const t = themeTokens(rules, name);
     for (const n of ['--bg', '--panel', '--tint', '--user', '--code', '--chip-on', '--line', '--edge', '--text', '--muted', '--accent', '--on-accent', '--err', '--warn', '--err-tint', '--warn-tint'])

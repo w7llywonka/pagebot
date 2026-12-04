@@ -42,7 +42,7 @@
         if (typeof chrome.sidePanel?.close === 'function') chrome.sidePanel.close({tabId}).catch(() => {});
       } else if (data.type === 'appearance') {
         const root = document.documentElement;
-        root.dataset.theme = data.theme === 'galaxy' ? 'galaxy' : 'winter';
+        root.dataset.theme = ['galaxy', 'cat'].includes(data.theme) ? data.theme : 'winter';
         for (const [key, value] of [['--accent', data.accent], ['--on-accent', data.ink]]) {
           if (typeof value === 'string' && /^#[\da-f]{6}$/i.test(value)) root.style.setProperty(key, value);
           else root.style.removeProperty(key);

@@ -165,6 +165,16 @@ browserTest('packaged panel and extension widget use page context and screenshot
   assert.match(await f.panel.locator('#notice').innerText(), /active tab changed/);
 });
 
+browserTest('Cat themes the packaged extension header and provides the same local ASCII companion', async t => {
+  const f = await fixture(t, { theme: 'cat' });
+  await f.frame.locator('#q').click();
+  await f.frame.locator('#catCompanion').waitFor({ state: 'visible' });
+  assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), 'cat');
+  assert.equal(await f.panel.evaluate(() => document.documentElement.dataset.theme), 'cat');
+  assert.equal(await f.panel.locator('header').evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(21, 31, 43)');
+  assert.equal(await f.frame.locator('#catCompanion').evaluate(e => getComputedStyle(e).pointerEvents), 'none');
+});
+
 browserTest('extension widget keeps field approvals and protected-field refusal before page edits', async t => {
   const f = await fixture(t);
   await f.frame.locator('#q').fill('Help with this form.'); await f.frame.locator('#sendBtn').click(); await f.frame.waitForFunction(() => !!window.__push);

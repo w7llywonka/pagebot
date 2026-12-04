@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
 // The redesign on the server's side: the four new themes are accepted and saved (for the owner and for accounts), anything else is
-// not, the bookmark carries the half-window default, and the version is 15.
+// not, the bookmark carries the half-window default, and the version is 16.
 const database = process.env.PAGEBOT_TEST_DATABASE_URL;
 const schema = `pagebot_test_${randomBytes(8).toString('hex')}`;
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -61,12 +61,12 @@ after(async () => {
 });
 
 test('redesign integration', { skip: !database && 'Set PAGEBOT_TEST_DATABASE_URL to run PostgreSQL integration tests.' }, async t => {
-  await t.test('the version is 15 and the homepage bookmark works out the half-window default', async () => {
-    assert.equal((await api('/health')).data.version, 15);
+  await t.test('the version is 16 and the homepage bookmark works out the half-window default', async () => {
+    assert.equal((await api('/health')).data.version, 16);
     const html = (await api('/', { token: null })).data;
     const href = /id="bm" href="([^"]+)"/.exec(html)[1].replaceAll('&amp;', '&').replaceAll('&#39;', "'").replaceAll('&quot;', '"');
     const code = decodeURIComponent(href.slice('javascript:'.length));
-    assert.match(code, /v:15\}/);
+    assert.match(code, /v:16\}/);
     assert.match(code, /P\.def=function\(\)\{/);
     assert.match(code, /Math\.round\(vw\*\.5\),360\),vw-32/);
     assert.match(code, /Math\.round\(vh\*\.8\),420\),vh-32/);
@@ -76,7 +76,7 @@ test('redesign integration', { skip: !database && 'Set PAGEBOT_TEST_DATABASE_URL
   });
 
   await t.test('the owner can pick each new theme; it is saved and comes back on the next boot', async () => {
-    for (const theme of ['clear', 'winter', 'galaxy']) {
+    for (const theme of ['clear', 'winter', 'galaxy', 'cat']) {
       const saved = await api('/api/prefs', { method: 'POST', body: { theme } });
       assert.equal(saved.status, 200);
       assert.equal(saved.data.prefs.theme, theme);
@@ -87,12 +87,12 @@ test('redesign integration', { skip: !database && 'Set PAGEBOT_TEST_DATABASE_URL
   await t.test('an account picks them too, and its choice is its own', async () => {
     assert.equal((await api('/api/prefs', { token: alice, method: 'POST', body: { theme: 'winter' } })).data.prefs.theme, 'winter');
     assert.equal((await api('/api/boot', { token: alice })).data.theme, 'winter');
-    assert.equal((await api('/api/boot')).data.theme, 'galaxy', 'the owner kept their own');
+    assert.equal((await api('/api/boot')).data.theme, 'cat', 'the owner kept their own');
   });
 
   await t.test('a theme that does not exist is ignored, and retired themes are ignored', async () => {
-    assert.equal((await api('/api/prefs', { method: 'POST', body: { theme: 'neon-cave' } })).data.prefs.theme, 'galaxy');
-    assert.equal((await api('/api/prefs', { method: 'POST', body: { theme: 'sakura' } })).data.prefs.theme, 'galaxy');
-    for (const theme of ['clear', 'winter', 'galaxy']) assert.equal((await api('/api/prefs', { method: 'POST', body: { theme } })).data.prefs.theme, theme);
+    assert.equal((await api('/api/prefs', { method: 'POST', body: { theme: 'neon-cave' } })).data.prefs.theme, 'cat');
+    assert.equal((await api('/api/prefs', { method: 'POST', body: { theme: 'sakura' } })).data.prefs.theme, 'cat');
+    for (const theme of ['clear', 'winter', 'galaxy', 'cat']) assert.equal((await api('/api/prefs', { method: 'POST', body: { theme } })).data.prefs.theme, theme);
   });
 });
