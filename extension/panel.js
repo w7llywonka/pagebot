@@ -14,7 +14,7 @@
     return;
   }
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(tabId)) { notice.hidden = false; notice.textContent = 'Open Pagebot using its toolbar button.'; return; }
-  let ready = false, closed = false;
+  let ready = false, closed = false, watchEyes = false, eyeAt = 0;
   const post = data => frame.contentWindow?.postMessage(data, origin);
   const showNotice = text => { notice.textContent = text || ''; notice.hidden = !text; };
   const request = (type, payload = {}) => chrome.runtime.sendMessage({scope: 'pagebot-extension', type, tabId, payload});
@@ -25,7 +25,7 @@
       else { context.textContent = new URL(value.tab.url).hostname; context.title = value.tab.title; showNotice(''); }
     } catch { context.textContent = 'Extension needs to be reloaded'; showNotice('Reload this extension in your browser, then click the Pagebot toolbar button again.'); }
   }
-  const controls = new Set(['ready', 'hide', 'show', 'close', 'where', 'glass', 'clear', 'appearance']);
+  const controls = new Set(['ready', 'hide', 'show', 'close', 'where', 'glass', 'clear', 'appearance', 'portraitWatch']);
   const operations = new Map([['page', 'page'], ['tool', 'tool'], ['act', 'act'], ['find', 'find'], ['extensionCapture', 'capture']]);
   window.addEventListener('message', async event => {
     if (event.source !== frame.contentWindow || event.origin !== origin || !event.data || typeof event.data !== 'object') return;
@@ -42,7 +42,7 @@
         if (typeof chrome.sidePanel?.close === 'function') chrome.sidePanel.close({tabId}).catch(() => {});
       } else if (data.type === 'appearance') {
         const root = document.documentElement;
-        root.dataset.theme = ['galaxy', 'cat'].includes(data.theme) ? data.theme : 'winter';
+        root.dataset.theme = ['galaxy', 'portrait'].includes(data.theme) ? data.theme : 'winter';
         for (const [key, value] of [['--accent', data.accent], ['--on-accent', data.ink]]) {
           if (typeof value === 'string' && /^#[\da-f]{6}$/i.test(value)) root.style.setProperty(key, value);
           else root.style.removeProperty(key);
@@ -50,7 +50,8 @@
         const fonts = {inter: 'Inter,ui-sans-serif,system-ui,sans-serif', rounded: 'ui-rounded,Inter,system-ui,sans-serif', humanist: 'Verdana,sans-serif', serif: 'Georgia,serif'};
         root.style.fontFamily = Object.hasOwn(fonts, data.font) ? fonts[data.font] : fonts.inter;
         reply({});
-      } else if (data.type === 'where') reply({pos: {r: 0, b: 0}, size: {w: innerWidth, h: innerHeight}});
+      } else if (data.type === 'portraitWatch') watchEyes = data.on === true;
+      else if (data.type === 'where') reply({pos: {r: 0, b: 0}, size: {w: innerWidth, h: innerHeight}});
       else if (data.type === 'glass' || data.type === 'clear') reply({light: false});
       else reply({}); // native captures exclude the side panel, so hide/show are unnecessary
       return;
@@ -68,6 +69,11 @@
     closed = false; frame.hidden = false; fallback.hidden = true;
     if (ready) post({type: 'open'}); status();
   });
+  document.addEventListener('pointermove', event => {
+    if (!event.isTrusted || event.pointerType === 'touch' || !watchEyes || !ready || closed || document.hidden || performance.now() - eyeAt < 33) return;
+    eyeAt = performance.now(); const r = frame.getBoundingClientRect();
+    post({type: 'portraitPoint', x: event.clientX - r.left, y: event.clientY - r.top});
+  }, {passive: true});
   frame.addEventListener('error', () => showNotice('Pagebot could not load. Check your connection or open the full-page chat.'));
   frame.src = `${origin}/widget?host=extension&v=${encodeURIComponent(config.version)}`;
   setTimeout(() => { if (!ready && !closed) showNotice('Pagebot is taking longer to load. Check your connection or use the full-page chat link above.'); }, 15000);

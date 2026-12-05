@@ -20,7 +20,7 @@ after(async () => { await browser?.close(); });
 const ORIGIN = 'https://pagebot.example.test';
 const CATS = ['general', 'appearance', 'memory', 'actions', 'files', 'privacy', 'account', 'usage', 'about'];
 const TITLES = ['Answers', 'Look & feel', 'Site notes & shortcuts', 'Clicking for you', 'Your chats & files', 'Privacy', 'Account', 'Your usage', 'Help & shortcuts'];
-const THEMES = ['clear', 'winter', 'galaxy'];
+const THEMES = ['clear', 'winter', 'galaxy', 'portrait'];
 const done = { t: 'done', conversationId: 42, model: 'haiku', usage: { in: 50, out: 20 }, stop: 'end_turn' };
 const cmd = (name, prompt, starter = false) => ({ name, prompt, starter, updatedAt: '2026-01-01T00:00:00.000Z' });
 

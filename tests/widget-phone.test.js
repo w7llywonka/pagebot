@@ -45,7 +45,7 @@ async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced =
     if (url.pathname.startsWith('/assets/')) return fulfillAsset(route);
     if (url.pathname === '/widget') return route.fulfill({ contentType: 'text/html', body: widget });
     state.requests.push(url.pathname);
-    if (url.pathname === '/api/boot') return json({ version: 22, authed: true, who: 'user', theme: state.prefs.theme, lockMinutes: 0, user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true }, prefs: state.prefs, models: terra ? Object.entries(configuredModels()).map(([key,m])=>({key,label:m.label})) : [{ key: 'haiku', label: 'Haiku' }], limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 } });
+    if (url.pathname === '/api/boot') return json({ version: 23, authed: true, who: 'user', theme: state.prefs.theme, lockMinutes: 0, user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true }, prefs: state.prefs, models: terra ? Object.entries(configuredModels()).map(([key,m])=>({key,label:m.label})) : [{ key: 'haiku', label: 'Haiku' }], limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 } });
     if (url.pathname === '/api/prefs') { Object.assign(state.prefs, req.postDataJSON()); return json({ prefs: state.prefs, limits: { maxTokens: 2048 } }); }
     if (url.pathname === '/api/chat/act') { state.acts.push(req.postDataJSON()); return json({ ok: true }); }
     if (url.pathname === '/api/site-memory') return json({ memories: [] });
@@ -111,7 +111,7 @@ async function motionFixture(t, theme, {copies=1, reactive=true, ambient=true, q
 for (const width of [300, 390, 720]) browserTest(`phone appearance fits ${width}px with large type and fully colors each theme`, async t => {
   const f = await fixture(t, { width, reduced: true }); await f.settings();
   const colors = [];
-  for (const theme of ['winter', 'galaxy']) {
+  for (const theme of ['winter', 'galaxy', 'portrait']) {
     await f.frame.locator(`.sw[data-t=${theme}]`).click();
     await f.frame.locator('#textSize').selectOption('18');
     await f.frame.evaluate(async () => { await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {}))); });
@@ -126,7 +126,7 @@ for (const width of [300, 390, 720]) browserTest(`phone appearance fits ${width}
     assert.ok(actual.headerOverflow <= 1, JSON.stringify(actual)); assert.deepEqual(actual.small, []);
   }
   for (const key of ['header', 'button', 'settings', 'card']) assert.notEqual(colors[0][key], colors[1][key], key + ' follows theme');
-  assert.deepEqual(await f.frame.locator('.sw .nm').allTextContents(), ['Clear', 'Winter', 'Galaxy']);
+  assert.deepEqual(await f.frame.locator('.sw .nm').allTextContents(), ['Clear', 'Winter', 'Galaxy', 'Cat']);
 });
 
 browserTest('wallpaper, font, size, accent and surface preferences survive a fresh frame', async t => {
@@ -315,6 +315,55 @@ browserTest('full-page view preserves floating size, persists, minimizes, and st
   assert.equal(await frame.locator('#expandBtn').getAttribute('aria-pressed'),'false');
   await f.settings(frame); await frame.locator('#expandTog').click(); await frame.locator('#dockTog').click();
   await f.page.waitForFunction(() => window.__pb.expanded === 0 && window.__pb.dock === 1);
+});
+
+browserTest('the stationary Cat tracks real cursors in the app and host page, saves eye controls, and preserves minimizing', async t => {
+  const f=await fixture(t,{theme:'portrait',bookmark:23,store:{[KEY]:JSON.stringify({blink:false})}});
+  const portrait=f.frame.locator('#asciiPortrait');
+  await f.frame.waitForFunction(()=>document.querySelector('#asciiPortrait').dataset.ready==='true');
+  await f.page.waitForFunction(()=>__pb.eyeOn===true);
+  await f.page.mouse.move(3,40);
+  await f.frame.waitForFunction(()=>+document.querySelector('#asciiPortrait').dataset.gaze.split(',')[0]<-.9);
+  const box=await f.page.locator('#__pagebot').boundingBox();
+  await f.page.mouse.move(box.x+box.width-6,box.y+250);
+  await f.frame.waitForFunction(()=>+document.querySelector('#asciiPortrait').dataset.gaze.split(',')[0]>.9);
+  assert.equal(await portrait.getAttribute('data-body'),'stationary');
+  assert.equal(await f.page.locator('#__pagebot_cat').count(),0,'the roaming companion is never created');
+  await f.settings();await f.page.waitForFunction(()=>!__pb.eyeOn);
+  assert.equal(await f.frame.locator('#portraitEyes').isVisible(),true);
+  assert.equal(await f.frame.locator('#artReactive').isVisible(),false);
+  await f.frame.locator('#portraitEyes').focus();await f.frame.locator('#portraitEyes').press('Space');
+  await f.frame.locator('#portraitBlink').click();
+  let saved=await f.saved();assert.equal(saved.eyes,false);assert.equal(saved.blink,true);
+  await f.frame.locator('#portraitBlink').click();await f.frame.locator('#shDone').click();
+  const frame=await f.mount();await frame.waitForFunction(()=>document.querySelector('#asciiPortrait').dataset.ready==='true');
+  saved=await f.saved(frame);assert.equal(saved.eyes,false);assert.equal(saved.blink,false);
+  await frame.waitForFunction(()=>document.querySelector('#asciiPortrait').dataset.gaze==='0.000,0.000');
+  assert.equal(await f.page.evaluate(()=>__pb.eyeOn),false);
+  await f.settings(frame);await frame.locator('#portraitEyes').click();await frame.locator('#portraitBlink').click();await frame.locator('#shDone').click();
+  await f.page.waitForFunction(()=>__pb.eyeOn===true);
+  await frame.locator('#minBtn').click();await frame.locator('#pet').waitFor({state:'visible'});
+  await f.page.waitForFunction(()=>__pb.min===1&&!__pb.eyeOn);
+  const at=await frame.locator('#asciiPortrait').getAttribute('data-frames');await frame.waitForTimeout(120);
+  assert.equal(await frame.locator('#asciiPortrait').getAttribute('data-frames'),at);
+  await frame.locator('#pet').click();await f.page.waitForFunction(()=>!__pb.min&&__pb.eyeOn===true);
+  await f.settings(frame);await frame.locator('#appearanceReset').click();
+  saved=await f.saved(frame);assert.equal(saved.eyes,true);assert.equal(saved.blink,true);
+  assert.equal(await frame.locator('html').getAttribute('data-theme'),'winter');
+});
+
+browserTest('the Cat portrait stays visible in floating and full-page layouts without covering reading or input',async t=>{
+  const f=await fixture(t,{width:720,theme:'portrait',bookmark:23,reduced:true});
+  await f.frame.waitForFunction(()=>document.querySelector('#asciiPortrait').dataset.ready==='true');
+  const floating=await f.frame.locator('#asciiPortrait').evaluate(c=>{const b=JSON.parse(c.dataset.bounds);return {bottom:b.y+b.size,w:c.clientWidth,cols:+c.dataset.cols,visible:!c.hidden};});
+  assert.equal(floating.visible,true);assert.ok(floating.cols>90);assert.ok(floating.bottom<500);
+  await f.page.setViewportSize({width:1440,height:1000});await f.frame.locator('#expandBtn').click();
+  await f.page.waitForFunction(()=>__pb.expanded===1&&document.querySelector('#__pagebot').clientWidth===innerWidth);
+  await f.frame.waitForFunction(()=>document.querySelector('#asciiPortrait').clientWidth<innerWidth*.6);
+  const wide=await f.frame.evaluate(()=>{const c=document.querySelector('#asciiPortrait'),r=c.getBoundingClientRect(),q=document.querySelector('.box').getBoundingClientRect(),b=JSON.parse(c.dataset.bounds);return {art:r.right,input:q.left,pixels:c.width*c.height,body:b,overflow:document.documentElement.scrollWidth-innerWidth};});
+  assert.ok(wide.art<wide.input,JSON.stringify(wide));assert.ok(wide.pixels<=2000000);assert.ok(wide.overflow<=1);
+  assert.equal(await f.frame.locator('#asciiPortrait').getAttribute('data-animating'),'false');
+  if(process.env.PAGEBOT_CAPTURE_PREVIEWS==='1')await f.page.screenshot({path:new URL('../docs/previews/cat-full-page.png',import.meta.url).pathname});
 });
 
 browserTest('older bookmarks receive ASCII locally without the previous raster cat or an unavailable full-page control', async t => {

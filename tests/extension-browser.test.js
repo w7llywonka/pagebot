@@ -52,8 +52,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 
-async function fixture(t, { theme = 'winter' } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1000, height: 900 }, reducedMotion: 'reduce' });
+async function fixture(t, { theme = 'winter', reduced = true } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1000, height: 900 }, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   context.setDefaultTimeout(6000);
   const state = { calls: [], acts: [], requests: [], errors: [], connected: true, prefs: { ...boot.prefs, theme } };
   t.after(async () => { await context.close(); assert.deepEqual(state.errors, []); });
@@ -125,6 +125,24 @@ async function fixture(t, { theme = 'winter' } = {}) {
   };
   return { context, page, panel, frame, state, push, waitForAct };
 }
+
+browserTest('the packaged panel uses the stationary Cat palette and eye controls without starting the roaming companion',async t=>{
+  const f=await fixture(t,{theme:'portrait',reduced:false});
+  await f.frame.waitForFunction(()=>document.querySelector('#asciiPortrait').dataset.ready==='true');
+  await f.panel.waitForFunction(()=>document.documentElement.dataset.theme==='portrait');
+  assert.equal(await f.panel.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()),'#870b31');
+  await f.panel.mouse.move(3,3);
+  await f.frame.waitForFunction(()=>+document.querySelector('#asciiPortrait').dataset.gaze.split(',')[0]<0);
+  const frameBox=await f.panel.locator('#chat').boundingBox();await f.panel.mouse.move(frameBox.x+frameBox.width-10,frameBox.y+200);
+  await f.frame.waitForFunction(()=>+document.querySelector('#asciiPortrait').dataset.gaze.split(',')[0]>0);
+  assert.equal(await f.frame.locator('#asciiPortrait').getAttribute('data-body'),'stationary');
+  assert.equal(await f.page.locator('#__pagebot_cat').count(),0);
+  await f.frame.locator('#setBtn').click();await f.frame.locator('#tab-appearance').click();
+  await f.frame.locator('#portraitEyes').click();await f.frame.locator('#portraitBlink').click();
+  assert.equal(await f.frame.evaluate(()=>JSON.parse(localStorage.getItem('pb_appearance_v1')).eyes),false);
+  await f.frame.locator('#shDone').click();
+  await f.frame.waitForFunction(()=>document.querySelector('#asciiPortrait').dataset.gaze==='0.000,0.000');
+});
 
 browserTest('packaged page tools preserve long text and protected fields in a strict-CSP real document', async t => {
   const context = await browser.newContext({ viewport: { width: 1000, height: 900 } }); t.after(() => context.close());

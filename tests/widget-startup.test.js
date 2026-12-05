@@ -66,7 +66,7 @@ async function fixture(t, { standalone = false, token = 'test-session', store = 
       <script>window.hostRequests = []; addEventListener('message', e => { const f = document.getElementById('__pagebot'); if (f && e.source === f.contentWindow) window.hostRequests.push(e.data); });</script></body></html>`); }
     if (url.pathname.startsWith('/assets/')) {
       const file = url.pathname.slice('/assets/'.length);
-      if (['inter-latin.woff2','cat.webp','wallpapers/winter.jpg','wallpapers/galaxy.jpg','wallpapers/nebula.jpg'].includes(file)) { res.writeHead(200, { 'Content-Type': file.endsWith('.woff2') ? 'font/woff2' : file.endsWith('.webp') ? 'image/webp' : 'image/jpeg' }); return res.end(await readFile(new URL('../public/assets/' + file, import.meta.url))); }
+      if (['inter-latin.woff2','cat.webp','wallpapers/winter.jpg','wallpapers/galaxy.jpg','wallpapers/nebula.jpg','wallpapers/santa-cat.jpg'].includes(file)) { res.writeHead(200, { 'Content-Type': file.endsWith('.woff2') ? 'font/woff2' : file.endsWith('.webp') ? 'image/webp' : 'image/jpeg' }); return res.end(await readFile(new URL('../public/assets/' + file, import.meta.url))); }
     }
     if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
     if (url.pathname === '/widget' || url.pathname === '/chat') {

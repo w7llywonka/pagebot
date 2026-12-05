@@ -7,8 +7,8 @@ import { randomBytes, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
-// The redesign on the server's side: the four new themes are accepted and saved (for the owner and for accounts), anything else is
-// not, the bookmark carries the half-window default, and the version is 16.
+// All four current themes are accepted and saved for the owner and accounts. Retired choices cannot revive
+// a roaming companion; the v23 bookmark retains the half-window default and adds real-pointer eye tracking.
 const database = process.env.PAGEBOT_TEST_DATABASE_URL;
 const schema = `pagebot_test_${randomBytes(8).toString('hex')}`;
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -61,12 +61,12 @@ after(async () => {
 });
 
 test('redesign integration', { skip: !database && 'Set PAGEBOT_TEST_DATABASE_URL to run PostgreSQL integration tests.' }, async t => {
-  await t.test('the version is 22 and the homepage bookmark works out the half-window default', async () => {
-    assert.equal((await api('/health')).data.version, 22);
+  await t.test('the version is 23 and the homepage bookmark works out the half-window default', async () => {
+    assert.equal((await api('/health')).data.version, 23);
     const html = (await api('/', { token: null })).data;
     const href = /id="bm" href="([^"]+)"/.exec(html)[1].replaceAll('&amp;', '&').replaceAll('&#39;', "'").replaceAll('&quot;', '"');
     const code = decodeURIComponent(href.slice('javascript:'.length));
-    assert.match(code, /v:22\}/);
+    assert.match(code, /v:23\}/);
     assert.match(code, /P\.def=function\(\)\{/);
     assert.match(code, /Math\.round\(vw\*\.5\),360\),vw-32/);
     assert.match(code, /Math\.round\(vh\*\.8\),420\),vh-32/);
@@ -76,7 +76,7 @@ test('redesign integration', { skip: !database && 'Set PAGEBOT_TEST_DATABASE_URL
   });
 
   await t.test('the owner can pick each new theme; it is saved and comes back on the next boot', async () => {
-    for (const theme of ['clear', 'winter', 'galaxy']) {
+    for (const theme of ['clear', 'winter', 'portrait', 'galaxy']) {
       const saved = await api('/api/prefs', { method: 'POST', body: { theme } });
       assert.equal(saved.status, 200);
       assert.equal(saved.data.prefs.theme, theme);
@@ -93,7 +93,7 @@ test('redesign integration', { skip: !database && 'Set PAGEBOT_TEST_DATABASE_URL
   await t.test('a theme that does not exist is ignored, and retired themes are ignored', async () => {
     assert.equal((await api('/api/prefs', { method: 'POST', body: { theme: 'neon-cave' } })).data.prefs.theme, 'galaxy');
     assert.equal((await api('/api/prefs', { method: 'POST', body: { theme: 'sakura' } })).data.prefs.theme, 'galaxy');
-    for (const theme of ['clear', 'winter', 'galaxy']) assert.equal((await api('/api/prefs', { method: 'POST', body: { theme } })).data.prefs.theme, theme);
+    for (const theme of ['clear', 'winter', 'portrait', 'galaxy']) assert.equal((await api('/api/prefs', { method: 'POST', body: { theme } })).data.prefs.theme, theme);
     assert.equal((await api('/api/prefs', {method:'POST',body:{theme:'cat'}})).data.prefs.theme,'winter');
   });
 });

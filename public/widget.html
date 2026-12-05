@@ -9,7 +9,7 @@
 (function () {
   var t = 'winter';
   try { t = localStorage.getItem('pb_theme') || t; } catch (e) {}
-  if (!['clear', 'winter', 'galaxy'].includes(t)) t = 'winter';
+  if (!['clear', 'winter', 'galaxy', 'portrait'].includes(t)) t = 'winter';
   if (new URLSearchParams(location.search).get('host') === 'extension' && t === 'clear') t = 'winter';
   document.documentElement.setAttribute('data-theme', t);
   try {
@@ -1553,6 +1553,7 @@ kbd{border-radius:8px;border-color:var(--line);background:var(--tint)}
 :root[data-theme=winter]{color-scheme:light;--bg:#e8eff2;--panel:#f6f9fa;--tint:#dee8ed;--user:#d3e2ea;--code:#e1e9ed;--chip-on:#d1e0e7;--line:#c2d1d9;--edge:#647d8b;--text:#233b48;--muted:#49616e;--accent:#355c72;--on-accent:#ffffff;--err:#982e32;--warn:#754808;--err-tint:#f8e3e3;--warn-tint:#f5ead7;--focus:#355c72;--pop:var(--panel)}
 :root[data-theme=galaxy]{color-scheme:dark;--bg:#15131e;--panel:#211e2b;--tint:#2c2738;--user:#383044;--code:#110f19;--chip-on:#3c3349;--line:#484050;--edge:#9b8eab;--text:#f2eef7;--muted:#c5bbd1;--accent:#c8b3e0;--on-accent:#23172f;--err:#f4b5bd;--warn:#e8ceaa;--err-tint:#402930;--warn-tint:#3b3124;--focus:#c8b3e0;--pop:var(--panel)}
 :root[data-theme=cat]{color-scheme:light;--bg:#eeebe6;--panel:#faf8f5;--tint:#e5e2dd;--user:#d9e2e5;--code:#e5e3df;--chip-on:#d8dfe1;--line:#cecac4;--edge:#777c7e;--text:#29343b;--muted:#515e65;--accent:#3b5c6d;--on-accent:#ffffff;--err:#982e32;--warn:#754808;--err-tint:#f8e3e3;--warn-tint:#f5ead7;--focus:#3b5c6d;--pop:var(--panel)}
+:root[data-theme=portrait]{color-scheme:light;--bg:#b4e4f3;--panel:#eff9fc;--tint:#d4edf5;--user:#d4e8f0;--code:#dceff5;--chip-on:#c5e4ef;--line:#9cbdcb;--edge:#587b8a;--text:#263d48;--muted:#425e6c;--accent:#870b31;--on-accent:#ffffff;--err:#982e32;--warn:#754808;--err-tint:#f8e3e3;--warn-tint:#f5ead7;--focus:#870b31;--pop:var(--panel)}
 :root[data-theme=clear]{color-scheme:dark;--accent:#b1ddf5;--on-accent:#102c3c;--pop:rgb(15 25 34 / .96);--tint:var(--pop);--user:rgb(29 49 63 / .96);--chip-on:rgb(29 49 63 / .96);--text:#eff7fc;--muted:#bed2df;--err:#ffb9b1;--warn:#f4d199;--err-tint:#3d252d;--warn-tint:#383020}
 :root[data-theme=clear][data-page=light]{color-scheme:light;--accent:#1d536c;--on-accent:#fff;--pop:rgb(245 250 254 / .97);--tint:var(--pop);--user:rgb(221 236 246 / .97);--chip-on:rgb(221 236 246 / .97);--text:#152e3d;--muted:#3b5768;--edge:#617d8e;--err:#9e2f28;--warn:#7a4800;--err-tint:#ffe4df;--warn-tint:#fbeed7}
 body{isolation:isolate;font-size:calc(var(--base-size) * var(--text-scale));font-family:var(--font)}
@@ -1562,7 +1563,7 @@ button:not(:disabled):active{transform:translateY(1px)}
 button:disabled{opacity:.5}
 :root:not([data-theme=clear]) body{background:transparent}
 #wallpaper{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:var(--bg)}
-#asciiWall{display:block;width:100%;height:100%;filter:blur(calc(var(--wall-blur) * .04))}
+#asciiWall,#asciiPortrait{display:block;width:100%;height:100%;filter:blur(calc(var(--wall-blur) * .04))}
 #wallpaper::before{content:"";position:absolute;inset:0;z-index:1;background:rgb(0 0 0 / var(--wall-dim))}
 #wallpaper::after{content:"";position:absolute;inset:0;z-index:2;background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg) 12%,transparent) 20%,var(--bg) 48%)}
 :root[data-wallpaper=cat] #wallpaper::before{background:color-mix(in srgb,var(--bg) calc(var(--wall-dim) * 100%),transparent)}
@@ -1582,6 +1583,8 @@ header{background:var(--panel);border:0;box-shadow:none;gap:2px;padding-inline:2
 :root:not([data-theme=clear]) body:not(.standalone):not(.expanded) .empty::before{content:"";position:absolute;inset:-14px -8px;z-index:-1;pointer-events:none;border-radius:16px;background:color-mix(in srgb,var(--bg) 97%,transparent)}
 :root[data-theme=galaxy] #wallpaper::after{background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg) 4%,transparent) 32%,var(--bg) 58%)}
 :root[data-theme=galaxy] body:not(.standalone):not(.expanded) #wallpaper::after{background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg) 12%,transparent) 55%,color-mix(in srgb,var(--bg) 60%,transparent))}
+:root[data-wallpaper=portrait] #wallpaper::before{background:color-mix(in srgb,var(--bg) calc(var(--wall-dim) * 35%),transparent)}
+:root[data-wallpaper=portrait] #wallpaper::after,:root[data-wallpaper=portrait] body:not(.standalone):not(.expanded) #wallpaper::after{background:linear-gradient(to bottom,transparent 25%,color-mix(in srgb,var(--bg) 10%,transparent) 45%,var(--bg) 72%)}
 .empty{max-width:600px;padding:24px 0 0;margin:auto auto 0;border-radius:0;background:transparent;box-shadow:none;text-align:left}
 .hello{gap:12px;align-items:center;margin:0}
 .empty b{font-size:calc(clamp(25px,4vw,31px) * var(--text-scale));font-weight:550;letter-spacing:-1px;line-height:1.15}
@@ -1589,7 +1592,7 @@ header{background:var(--panel);border:0;box-shadow:none;gap:2px;padding-inline:2
 .hello .hi{font-size:calc(13px * var(--text-scale));font-weight:450;margin-bottom:7px}
 .buddy{width:52px;height:52px;background:none;border-radius:0;padding:0;overflow:visible}
 .buddy canvas{width:48px!important;height:48px!important}
-:root[data-theme=cat] .hello .buddy{display:none}
+:root[data-theme=portrait] .hello .buddy{display:none}
 :root[data-wallpaper=cat] body:has(#catCompanion[data-visible=true]) #asciiWall{visibility:hidden}
 .starters{display:flex;flex-direction:column;gap:0;margin-top:20px;border-top:1px solid var(--line)}
 .starters button{display:grid;grid-template-columns:1fr;gap:0;min-height:44px;padding:12px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;transform:none}
@@ -1618,10 +1621,10 @@ header{background:var(--panel);border:0;box-shadow:none;gap:2px;padding-inline:2
 #sheet h3{font-size:calc(12px * var(--text-scale));font-weight:550}.sh,.hhead,.phead{background:var(--bg)}
 #sheet .card{border:0;border-radius:10px;background:var(--panel);box-shadow:none}
 #sheet .sec{margin-bottom:26px}#sheet .row{padding-block:15px}
-#sheet .themes{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#sheet .themes{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 #sheet .sw{padding:4px;border-radius:10px;background:var(--panel)}#sheet .sw .pv{height:100px;border-radius:7px;overflow:hidden;background-size:cover;background-position:center}
 #sheet .sw .pv canvas{width:100%;height:100%;display:block;position:absolute;inset:0}
-#sheet .sw[data-t=winter] .pv{background:#e8eff2}#sheet .sw[data-t=galaxy] .pv{background:#15131e}#sheet .sw[data-t=cat] .pv{background:#eeebe6}
+#sheet .sw[data-t=winter] .pv{background:#e8eff2}#sheet .sw[data-t=galaxy] .pv{background:#15131e}#sheet .sw[data-t=portrait] .pv{background:#b4e4f3}
 #sheet .sw[data-t=clear] .pv{background:repeating-conic-gradient(#213543 0 25%,#172631 0 50%) 0 0/12px 12px}
 #sheet .sw .nm{font-size:calc(12px * var(--text-scale));padding-top:7px}#sheet .sw .ds{font-size:calc(11px * var(--text-scale));line-height:1.35}
 #sheet .sw .pv :is(i,u,b){display:none}
@@ -1667,7 +1670,7 @@ body.expanded .grip{display:none}#expandBtn[aria-pressed=true]{background:var(--
 </style>
 </head>
 <body class="booting" tabindex="-1">
-<div id="wallpaper" aria-hidden="true"><canvas id="asciiWall"></canvas></div>
+<div id="wallpaper" aria-hidden="true"><canvas id="asciiWall"></canvas><canvas id="asciiPortrait" hidden></canvas></div>
 
 <div id="boot" aria-hidden="true">
   <div class="bg"></div>
@@ -1821,12 +1824,14 @@ body.expanded .grip{display:none}#expandBtn[aria-pressed=true]{background:var(--
             <p class="fine" id="glassNote" hidden>To make <span id="glassName">Clear</span> see-through on every site, including dark-mode ones, drag the button from the pagebot homepage to your bookmarks bar again.</p></section>
           <section class="sec" id="wallpaperSec"><h3>ASCII artwork &amp; surfaces</h3>
             <div class="card appearance-fields">
-              <div class="field"><label for="wallpaperPreset">ASCII scene</label><select id="wallpaperPreset"><option value="theme">Match the theme</option><option value="winter">Winter forest</option><option value="galaxy">Deep space</option><option value="nebula">Violet nebula</option><option value="none">Plain background</option><option value="custom" hidden>Your uploaded artwork</option></select><small>Your references become shaded characters. Clear keeps the page beneath the panel visible.</small>
+              <div class="field"><label for="wallpaperPreset">ASCII scene</label><select id="wallpaperPreset"><option value="theme">Match the theme</option><option value="winter">Winter forest</option><option value="galaxy">Deep space</option><option value="nebula">Violet nebula</option><option value="portrait">Santa cat portrait</option><option value="none">Plain background</option><option value="custom" hidden>Your uploaded artwork</option></select><small>Your references become shaded characters. Clear keeps the page beneath the panel visible.</small>
                 <div class="appearance-inline"><button class="ghost" id="wallpaperUpload" type="button">Make ASCII from a picture</button><button class="ghost" id="wallpaperRemove" type="button" hidden>Remove upload</button></div><input id="wallpaperFile" type="file" accept="image/jpeg,image/png,image/webp" hidden><p class="fine" id="wallpaperStatus" role="status" aria-live="polite">Artwork is prepared and saved on this browser.</p></div>
               <div class="field"><label for="artDetail">Character detail</label><select id="artDetail"><option value="standard">Standard · clear characters</option><option value="fine">Fine · more shading</option><option value="ultra">Ultra · finest detail</option></select><small>Adapts to the panel size. Full page gives the scene more room.</small></div>
               <div class="field" id="artMotionField"><div class="appearance-inline"><label id="artMotionLbl">Scene animation</label><button class="tg" id="artMotion" type="button" role="switch" aria-checked="true" aria-labelledby="artMotionLbl"></button></div><small id="artMotionHelp">Pause or resume the theme animation. Reduced motion keeps it still.</small></div>
-              <div class="field"><div class="appearance-inline"><label id="artReactiveLbl">Cursor reactions</label><button class="tg" id="artReactive" type="button" role="switch" aria-checked="true" aria-labelledby="artReactiveLbl"></button></div><small id="artReactiveHelp">Move through the glyphs and click for a short ripple.</small></div>
-              <div class="field"><div class="appearance-inline"><label for="artPower" id="artPowerLbl">Reaction strength</label><output id="artPowerValue" for="artPower"></output></div><input id="artPower" type="range" min="0" max="100" step="1"></div>
+              <div class="field" id="artReactiveField"><div class="appearance-inline"><label id="artReactiveLbl">Cursor reactions</label><button class="tg" id="artReactive" type="button" role="switch" aria-checked="true" aria-labelledby="artReactiveLbl"></button></div><small id="artReactiveHelp">Move through the glyphs and click for a short ripple.</small></div>
+              <div class="field" id="artPowerField"><div class="appearance-inline"><label for="artPower" id="artPowerLbl">Reaction strength</label><output id="artPowerValue" for="artPower"></output></div><input id="artPower" type="range" min="0" max="100" step="1"></div>
+              <div class="field" id="portraitEyesField" hidden><div class="appearance-inline"><label id="portraitEyesLbl">Eyes follow the cursor</label><button class="tg" id="portraitEyes" type="button" role="switch" aria-checked="true" aria-labelledby="portraitEyesLbl"></button></div><small>Only the pupils move. The head, hat and body stay fixed. Reduced motion keeps the eyes still.</small></div>
+              <div class="field" id="portraitBlinkField" hidden><div class="appearance-inline"><label id="portraitBlinkLbl">Blink occasionally</label><button class="tg" id="portraitBlink" type="button" role="switch" aria-checked="true" aria-labelledby="portraitBlinkLbl"></button></div><small>Brief, natural blinks. Stops while the scene is hidden or reduced motion is on.</small></div>
               <div class="field"><div class="appearance-inline"><label for="wallpaperDim">Wallpaper dimming</label><output id="wallpaperDimValue" for="wallpaperDim"></output></div><input id="wallpaperDim" type="range" min="0" max="80" step="1"></div>
               <div class="field"><div class="appearance-inline"><label for="wallpaperBlur">Art softness</label><output id="wallpaperBlurValue" for="wallpaperBlur"></output></div><input id="wallpaperBlur" type="range" min="0" max="20" step="1"></div>
               <div class="field"><div class="appearance-inline"><label for="surfaceTransparency">Surface transparency</label><output id="surfaceTransparencyValue" for="surfaceTransparency"></output></div><input id="surfaceTransparency" type="range" min="0" max="12" step="1"><small>A gentle range keeps messages readable over bright pictures.</small></div>
@@ -2222,6 +2227,7 @@ const fromHost = e => {
   else if (d.type === 'restore') { setMin(false); claim(); }
   else if (d.type === 'open') { panelHidden = false; retiredCatCleared = false; clearRetiredCat(); asciiWallpaper?.refresh(); petHostVisible(true); claim(); if (opening) opening = false; else refreshOnOpen(); if (histOpen) loadHist(); } // history left open while the panel was hidden gets fresh
   else if (d.type === 'hidden') { panelHidden = true; asciiWallpaper?.pause(); opening = false; petHostVisible(false); release(); }
+  else if (d.type === 'portraitPoint' && Number.isFinite(d.x) && Number.isFinite(d.y)) asciiWallpaper?.point(d.x,d.y);
   else if (d.type === 'sel') setSel(String(d.text || ''));
 };
 addEventListener('message', fromHost);
@@ -2241,6 +2247,7 @@ const THEMES = [
   ['clear', 'Clear', 'transparent', '#b1ddf5', 'transparent', '#eff7fc'],
   ['winter', 'Winter', '#e8eff2', '#355c72', '#d3e2ea', '#233b48'],
   ['galaxy', 'Galaxy', '#15131e', '#c8b3e0', '#383044', '#f2eef7'],
+  ['portrait', 'Cat', '#b4e4f3', '#870b31', '#d4e8f0', '#263d48'],
 ];
 const light = matchMedia('(prefers-color-scheme: light)');
 const resolveTheme = t => extensionHost && t === 'clear' ? 'winter' : THEMES.some(x => x[0] === t) ? t : 'winter';
@@ -2278,8 +2285,8 @@ function syncClear(recheck) {
     root.dataset.page = r.light ? 'light' : 'dark'; applyAppearance();
   });
 }
-const WALLPAPERS = { winter: '/assets/wallpapers/winter.jpg', galaxy: '/assets/wallpapers/galaxy.jpg', nebula: '/assets/wallpapers/nebula.jpg' };
-const THEME_NOTE = { clear: 'The page beneath', winter: 'Snow, mist & slate', galaxy: 'Ink & muted violet', cat: 'Stone, fur & blue eyes' };
+const WALLPAPERS = { winter: '/assets/wallpapers/winter.jpg', galaxy: '/assets/wallpapers/galaxy.jpg', nebula: '/assets/wallpapers/nebula.jpg', portrait: '/assets/wallpapers/santa-cat.jpg' };
+const THEME_NOTE = { clear: 'The page beneath', winter: 'Snow, mist & slate', galaxy: 'Ink & muted violet', portrait: 'Blue stripes & a red hat' };
 for (const [key, name, bg, acc, user, text] of THEMES) {
   const b = el('button', 'sw', '<span class="pv"><i></i><u></u><b></b></span><span class="nm"></span><span class="ds"></span>');
   b.type = 'button'; b.dataset.t = key; b.title = name;
@@ -2298,7 +2305,7 @@ syncClear(); // the theme painted on the first frame may already be glass or cle
 
 // ---- browser-local appearance: bounded values, one versioned record, no account or chat data ----
 const APPEARANCE_KEY = 'pb_appearance_v1';
-const APPEARANCE_DEFAULTS = { wallpaper: 'theme', image: null, dim: 12, blur: 0, detail: 'fine', ambient: true, reactive: true, power: 55, transparency: 3, font: 'inter', size: 14, accent: '' };
+const APPEARANCE_DEFAULTS = { wallpaper: 'theme', image: null, dim: 12, blur: 0, detail: 'fine', ambient: true, reactive: true, power: 55, eyes: true, blink: true, transparency: 3, font: 'inter', size: 14, accent: '' };
 const FONT_STACKS = { inter: 'Inter,ui-sans-serif,system-ui,sans-serif', rounded: 'ui-rounded,"SF Pro Rounded",Inter,system-ui,sans-serif', humanist: 'Verdana,"Trebuchet MS",Inter,sans-serif', serif: 'Georgia,"Times New Roman",serif' };
 function validWallpaper(image) {
   return typeof image === 'string' && image.length <= 1200000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image);
@@ -2313,10 +2320,11 @@ function prepareWallpaper(picture) {
 }
 function cleanAppearance(raw) {
   const a = { ...APPEARANCE_DEFAULTS }, p = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  for (const [key, options] of Object.entries({ wallpaper: ['theme', 'winter', 'galaxy', 'nebula', 'none', 'custom'], font: Object.keys(FONT_STACKS), detail: ['standard', 'fine', 'ultra'] })) if (options.includes(p[key])) a[key] = p[key];
+  for (const [key, options] of Object.entries({ wallpaper: ['theme', 'winter', 'galaxy', 'nebula', 'portrait', 'none', 'custom'], font: Object.keys(FONT_STACKS), detail: ['standard', 'fine', 'ultra'] })) if (options.includes(p[key])) a[key] = p[key];
   for (const [key, min, max] of [['dim', 0, 80], ['blur', 0, 20], ['transparency', 0, 12], ['power', 0, 100]]) if (typeof p[key] === 'number' && Number.isFinite(p[key])) a[key] = Math.round(Math.max(min, Math.min(max, p[key])));
   if (typeof p.reactive === 'boolean') a.reactive = p.reactive;
   if (typeof p.ambient === 'boolean') a.ambient = p.ambient;
+  for (const key of ['eyes', 'blink']) if (typeof p[key] === 'boolean') a[key] = p[key];
   if ([13, 14, 16, 18].includes(p.size)) a.size = p.size;
   if (typeof p.accent === 'string' && /^#[\da-f]{6}$/i.test(p.accent)) a.accent = p.accent;
   if (validWallpaper(p.image)) a.image = p.image;
@@ -2349,7 +2357,7 @@ function applyAppearance() {
     s.setProperty('--accent', a.accent); s.setProperty('--on-accent', accentInk(a.accent));
     // Custom accents may be too faint for links. Keep a separate readable text accent.
     const rgb = a.accent.slice(1).match(/../g).map(x => parseInt(x, 16));
-    const lightPage = ['winter', 'cat'].includes(root.dataset.theme) || root.dataset.theme === 'clear' && root.dataset.page === 'light';
+    const lightPage = ['winter', 'portrait'].includes(root.dataset.theme) || root.dataset.theme === 'clear' && root.dataset.page === 'light';
     const base = lightPage ? [0, 0, 0] : [255, 255, 255];
     const safe = rgb.map((x, i) => Math.round(x * .35 + base[i] * .65));
     s.setProperty('--text-accent', '#' + safe.map(x => x.toString(16).padStart(2, '0')).join(''));
@@ -2368,11 +2376,17 @@ function renderAppearance() {
   for (const [id, key] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim'], ['wallpaperBlur', 'blur'], ['surfaceTransparency', 'transparency'], ['fontChoice', 'font'], ['textSize', 'size'], ['artDetail', 'detail'], ['artPower', 'power']]) $('#' + id).value = appearance[key];
   $('#wallpaperDimValue').value = appearance.dim + '%'; $('#wallpaperBlurValue').value = appearance.blur + ' / 20'; $('#surfaceTransparencyValue').value = appearance.transparency + '%';
   const theme = document.documentElement.dataset.theme, galaxy = theme === 'galaxy', winter = theme === 'winter';
+  const portrait = (appearance.wallpaper === 'theme' ? theme : appearance.wallpaper) === 'portrait';
+  $('#portraitEyesField').hidden = $('#portraitBlinkField').hidden = !portrait;
+  $('#artReactiveField').hidden = $('#artPowerField').hidden = portrait;
+  $('#portraitEyes').setAttribute('aria-checked', String(appearance.eyes));
+  $('#portraitBlink').setAttribute('aria-checked', String(appearance.blink));
+  $('#portraitEyes').disabled = $('#portraitBlink').disabled = prefs.theme === 'clear';
   $('#artReactive').setAttribute('aria-checked', String(appearance.reactive && !galaxy)); $('#artPowerValue').value = appearance.power + '%';
   $('#artReactiveLbl').textContent = winter ? 'Melt snow at the cursor' : 'Cursor reactions';
   $('#artReactiveHelp').textContent = galaxy ? 'Galaxy moves on its own and never reacts to your cursor.' : winter ? 'Falling characters dissolve near a moving or stationary cursor. The forest stays still.' : 'Move through the glyphs and click for a short ripple. Reduced motion keeps the scene still.';
   $('#artPowerLbl').textContent = winter ? 'Melt radius' : 'Reaction strength';
-  $('#artMotionField').hidden = !winter && !galaxy;
+  $('#artMotionField').hidden = portrait || !winter && !galaxy;
   $('#artMotion').setAttribute('aria-checked', String(appearance.ambient));
   $('#artMotionLbl').textContent = winter ? 'Animate snowfall' : 'Animate galaxy';
   $('#artMotionHelp').textContent = winter ? 'Little ASCII snowflakes drift down. Pause whenever you like; reduced motion keeps them still.' : 'Spiral arms and stars orbit a bright center. Pause whenever you like; reduced motion keeps them still.';
@@ -2388,6 +2402,8 @@ for (const [id, key, numeric] of [['wallpaperPreset', 'wallpaper'], ['wallpaperD
 }
 $('#artReactive').onclick = () => saveAppearance({ reactive: !appearance.reactive });
 $('#artMotion').onclick = () => saveAppearance({ ambient: !appearance.ambient });
+$('#portraitEyes').onclick = () => saveAppearance({ eyes: !appearance.eyes });
+$('#portraitBlink').onclick = () => saveAppearance({ blink: !appearance.blink });
 $('#accentReset').onclick = () => saveAppearance({ accent: '' });
 $('#wallpaperUpload').onclick = () => $('#wallpaperFile').click();
 $('#wallpaperRemove').onclick = () => { wallpaperRevision++; if (saveAppearance({ image: null, wallpaper: 'theme' })) $('#wallpaperStatus').textContent = 'Upload removed. Using the theme wallpaper.'; };
@@ -2689,28 +2705,206 @@ function createAsciiScene(doc, options) {
   }};
 }
 /* END SHARED ASCII SCENE */
+/* BEGIN SHARED ASCII PORTRAIT */
+function createAsciiPortrait(doc, options) {
+  const win = doc.defaultView, canvas = options.canvas, ctx = canvas.getContext('2d');
+  const base = doc.createElement('canvas'), ink = base.getContext('2d');
+  const mono = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
+  // Eye geometry is normalized to the supplied 736-square illustration, not a generic cat face.
+  const eyes = [{x:.395,y:.550,rx:.099,ry:.106}, {x:.646,y:.555,rx:.092,ry:.100}];
+  const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+  let image = null, pixels = null, source = '', revision = 0, dead = false;
+  let width = 0, height = 0, dpr = 1, size = 0, ox = 0, oy = 0, cw = 3, ch = 5;
+  let stamp = '', raf = 0, timer = 0, last = 0, blinkStart = -1;
+  let gaze = {x:0,y:0}, target = {x:0,y:0}, eyeCells = [];
+  const prefs = () => options.settings();
+  const paused = () => dead || doc.hidden || !!options.paused?.() || !prefs().src;
+  const quiet = () => !!options.still || !!options.quiet?.();
+  const tracking = () => prefs().eyes !== false && !quiet();
+  const blinking = () => prefs().blink !== false && !quiet();
+  const now = () => win.performance.now();
+  function cancel() {
+    win.cancelAnimationFrame(raf); win.clearTimeout(timer); raf = timer = 0;
+    last = 0; blinkStart = -1;
+    canvas.dataset.animating = 'false';
+  }
+  function request() { if (!raf && !paused()) raf = win.requestAnimationFrame(paint); }
+  function armBlink() {
+    win.clearTimeout(timer); timer = 0;
+    if (!blinking() || paused()) return;
+    timer = win.setTimeout(() => { timer = 0; if (!paused() && blinking()) { blinkStart = now(); request(); } }, 4000 + Math.random() * 2400);
+  }
+  function color(r, g, b) {
+    // Keep the reference's reds, creams and blues. A small quantization limits fill-style churn.
+    return `rgb(${Math.round(r / 8) * 8},${Math.round(g / 8) * 8},${Math.round(b / 8) * 8})`;
+  }
+  function sample(x, y) {
+    const px = clamp(Math.round(x * image.naturalWidth), 0, image.naturalWidth - 1);
+    const py = clamp(Math.round(y * image.naturalHeight), 0, image.naturalHeight - 1);
+    const p = (py * image.naturalWidth + px) * 4;
+    return [pixels[p], pixels[p + 1], pixels[p + 2]];
+  }
+  function glyph(rgb, col, row) {
+    const lum = rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+    // Dense ASCII preserves the flat cartoon silhouette; lighter marks retain fabric and stripe texture.
+    const ramp = lum < 90 ? '@M#W' : lum < 160 ? '#%8&' : rgb[0] > 200 && rgb[1] > 200 ? '@8%#' : '+:=*', n = (col * 13 + row * 7) % ramp.length;
+    return ramp[n];
+  }
+  function rebuild() {
+    const s = prefs(); width = Math.round(canvas.clientWidth); height = Math.round(canvas.clientHeight);
+    if (!width || !height || !image) return false;
+    dpr = Math.min(win.devicePixelRatio || 1, 2, Math.sqrt(2000000 / (width * height)));
+    const expanded = doc.body?.classList.contains('expanded');
+    const key = [width,height,dpr,s.detail,expanded,source].join('|');
+    if (key === stamp) return true;
+    stamp = key;
+    canvas.width = base.width = Math.max(1, Math.floor(width * dpr));
+    canvas.height = base.height = Math.max(1, Math.floor(height * dpr));
+    ink.setTransform(dpr,0,0,dpr,0,0);
+    ink.fillStyle = '#b4e4f3'; ink.fillRect(0,0,width,height);
+    const header = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--hd')) || 60;
+    size = options.still ? Math.min(width,height) : expanded ? Math.min(width * .96,height * .88) : Math.min(width * .94,height * .37);
+    ox = (width - size) / 2; oy = options.still || expanded ? (height - size) / 2 : header + 8;
+    cw = Math.max(({standard:4.4,fine:2.65,ultra:2})[s.detail] || 2.65, size / 220); ch = cw * 1.75;
+    const cols = Math.ceil(size / cw), rows = Math.ceil(size / ch);
+    const font = `900 ${cw / .48}px ${mono}`;
+    ink.font = font; ink.textBaseline = 'middle'; ink.textAlign = 'center';
+    eyeCells = [];
+    for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
+      const u = (col + .5) * cw / size, v = (row + .5) * ch / size;
+      if (u >= 1 || v >= 1) continue;
+      const rgb = sample(u,v), char = glyph(rgb,col,row), x = ox + u * size, y = oy + v * size;
+      ink.fillStyle = ink.strokeStyle = color(...rgb); ink.lineWidth = cw * .075; ink.strokeText(char,x,y); ink.fillText(char,x,y);
+      for (let i = 0; i < eyes.length; i++) {
+        const e = eyes[i], ex = (u - e.x) / e.rx, ey = (v - e.y) / e.ry;
+        if (ex * ex + ey * ey <= 1.04) eyeCells.push({x,y,u,v,char,rgb,eye:i,ex,ey});
+      }
+    }
+    ctx.setTransform(dpr,0,0,dpr,0,0); ctx.font = font; ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.lineWidth = cw * .075;
+    canvas.dataset.ready = 'true'; canvas.dataset.cols = String(cols); canvas.dataset.rows = String(rows);
+    canvas.dataset.body = 'stationary'; canvas.dataset.format = 'colored-ascii';
+    canvas.dataset.bounds = JSON.stringify({x:ox,y:oy,size,eyes:eyes.map(e => ({x:ox+e.x*size,y:oy+e.y*size,rx:e.rx*size+cw,ry:e.ry*size+ch}))});
+    return true;
+  }
+  function drawEyes(closure) {
+    // Copy the unchanged character cache. Every animated glyph is confined to the two eye masks.
+    ctx.clearRect(0,0,width,height); ctx.drawImage(base,0,0,width,height);
+    for (const c of eyeCells) {
+      const inner = c.ex * c.ex / .77 + c.ey * c.ey / .77 < 1;
+      // A source-colored mask includes the cream rim and the blue-black eye, leaving the fur alone.
+      const eyePixel = c.rgb[0] > 150 && c.rgb[1] > 145 || c.rgb[2] - c.rgb[0] > 7 && c.rgb[1] - c.rgb[0] > 4;
+      if (!eyePixel) continue;
+      let rgb = c.rgb;
+      if (closure > 0 && Math.abs(c.ey) > 1 - closure * 1.12) {
+        rgb = closure > .85 && Math.abs(c.ey - .08 * (1-c.ex*c.ex)) < .10 ? [21,30,35] : [47,46,46];
+      }
+      else if (inner) {
+        const dx = c.ex - gaze.x * .19, dy = c.ey - gaze.y * .15;
+        const pupil = dx * dx / .74 + dy * dy / .75 < 1;
+        rgb = pupil ? [43,64,74] : [245,235,216];
+        const hx = dx + .37, hy = dy + .56;
+        if (pupil && hx * hx / .052 + hy * hy / .032 < 1) rgb = [79,111,125];
+      }
+      // Erase just this glyph's cell, then redraw the ASCII character in its new eye color.
+      ctx.fillStyle = '#b4e4f3'; ctx.fillRect(c.x-cw*.5,c.y-ch*.5,cw,ch);
+      ctx.fillStyle = ctx.strokeStyle = color(...rgb); ctx.strokeText(c.char,c.x,c.y); ctx.fillText(c.char,c.x,c.y);
+    }
+    canvas.dataset.gaze = `${gaze.x.toFixed(3)},${gaze.y.toFixed(3)}`;
+    canvas.dataset.blink = closure > .85 ? 'closed' : closure > 0 ? 'blinking' : 'open';
+    canvas.dataset.frames = String((+canvas.dataset.frames || 0) + 1);
+  }
+  function paint(time) {
+    raf = 0;
+    if (paused() || !rebuild()) { cancel(); return; }
+    const dt = last ? Math.min(.05,(time-last)/1000) : 1/30;
+    if (last && time-last < 1000/30) { request(); return; }
+    last = time;
+    if (!tracking()) target = {x:0,y:0};
+    const blend = quiet() ? 1 : 1 - Math.exp(-dt * 22);
+    gaze.x += (target.x-gaze.x)*blend; gaze.y += (target.y-gaze.y)*blend;
+    if (Math.abs(gaze.x-target.x)<.003) gaze.x=target.x;
+    if (Math.abs(gaze.y-target.y)<.003) gaze.y=target.y;
+    let closure = 0;
+    if (!blinking()) blinkStart = -1;
+    if (blinkStart >= 0) {
+      const elapsed = time - blinkStart;
+      if (elapsed >= 220) { blinkStart = -1; armBlink(); }
+      else closure = elapsed < 85 ? elapsed/85 : elapsed < 120 ? 1 : (220-elapsed)/100;
+    }
+    drawEyes(clamp(closure,0,1));
+    const active = gaze.x !== target.x || gaze.y !== target.y || blinkStart >= 0;
+    canvas.dataset.animating = String(active);
+    if (active) request(); else if (!timer && blinking()) armBlink();
+  }
+  function point(x,y) {
+    if (!tracking() || paused() || !image) return;
+    const r = canvas.getBoundingClientRect(), ex = r.left+ox+size*.52, ey = r.top+oy+size*.55;
+    target = {x:clamp((x-ex)/Math.max(size*.6,1),-1,1), y:clamp((y-ey)/Math.max(size*.65,1),-1,1)};
+    request();
+  }
+  const move = e => { if (e.pointerType !== 'touch') point(e.clientX,e.clientY); };
+  const leave = () => { target={x:0,y:0}; if (image) request(); };
+  async function refresh() {
+    if (dead) return;
+    const s = prefs();
+    if (paused()) { cancel(); return; }
+    if (s.src !== source) {
+      source = s.src; const ticket = ++revision; image = pixels = null; stamp = ''; cancel(); canvas.dataset.ready = 'false';
+      const picture = new win.Image(); picture.src = source;
+      try {
+        await picture.decode();
+        if (dead || ticket !== revision || prefs().src !== source) return;
+        const sampleCanvas = doc.createElement('canvas'); sampleCanvas.width=picture.naturalWidth; sampleCanvas.height=picture.naturalHeight;
+        const g=sampleCanvas.getContext('2d',{willReadFrequently:true}); g.drawImage(picture,0,0);
+        pixels=g.getImageData(0,0,sampleCanvas.width,sampleCanvas.height).data; image=picture;
+      } catch { if (ticket === revision && !dead) options.error?.(); return; }
+    }
+    if (!blinking()) { win.clearTimeout(timer); timer=0; blinkStart=-1; }
+    if (quiet()) gaze=target={x:0,y:0};
+    request();
+  }
+  const resize = new win.ResizeObserver(() => refresh()); resize.observe(canvas);
+  const visibility = () => doc.hidden ? cancel() : refresh();
+  doc.addEventListener('visibilitychange',visibility);
+  if (!options.still) { doc.addEventListener('pointermove',move,{passive:true}); doc.addEventListener('pointerleave',leave,{passive:true}); }
+  refresh();
+  return {refresh,pause:cancel,point,destroy() {dead=true;revision++;cancel();resize.disconnect();doc.removeEventListener('visibilitychange',visibility);doc.removeEventListener('pointermove',move);doc.removeEventListener('pointerleave',leave);}};
+}
+/* END SHARED ASCII PORTRAIT */
 function createArtwork() {
   const root = document.documentElement;
+  const paused = () => minimized || panelHidden || $('#log').hidden || !$('#sheet').hidden || !$('#hist').hidden || !$('#pdfs').hidden || !$('#ink').hidden;
   const settings = () => {
     const kind = appearance.wallpaper === 'theme' ? root.dataset.theme : appearance.wallpaper;
     const src = kind === 'custom' ? appearance.image : WALLPAPERS[kind];
     root.dataset.wallpaper = src ? kind : 'none';
+    $('#asciiWall').hidden = kind === 'portrait'; $('#asciiPortrait').hidden = kind !== 'portrait';
     return {...appearance, kind:src ? kind : 'none', src, theme:root.dataset.theme};
   };
   const main = createAsciiScene(document, {
-    canvas:$('#asciiWall'), settings, quiet:() => calm,
-    paused:() => minimized || panelHidden || $('#log').hidden || !$('#sheet').hidden || !$('#hist').hidden || !$('#pdfs').hidden || !$('#ink').hidden,
+    canvas:$('#asciiWall'), settings:() => { const s = settings(); return s.kind === 'portrait' ? {...s,src:null} : s; }, quiet:() => calm,
+    paused:() => settings().kind === 'portrait' || paused(),
     error:() => { $('#wallpaperStatus').textContent = 'Couldn’t prepare this ASCII scene. Choose another reference or upload one.'; },
   });
   const previews = ['winter', 'galaxy'].map(kind => createAsciiScene(document, {
     canvas:$(`.sw[data-t=${kind}] canvas`), still:true,
     settings:() => ({kind, theme:kind, src:WALLPAPERS[kind], detail:'fine', reactive:false}),
   }));
-  const overlays = new MutationObserver(() => main.refresh());
+  const portrait = createAsciiPortrait(document, {
+    canvas:$('#asciiPortrait'), settings:() => { const s = settings(); return {...s,src:s.kind === 'portrait' ? s.src : null}; }, quiet:() => calm,
+    paused:() => settings().kind !== 'portrait' || paused(),
+    error:() => { $('#wallpaperStatus').textContent = 'Couldn’t prepare the Cat portrait. Choose another ASCII scene.'; },
+  });
+  const portraitPreview = createAsciiPortrait(document, {canvas:$('.sw[data-t=portrait] canvas'),still:true,settings:() => ({src:WALLPAPERS.portrait,detail:'fine'})});
+  let watching = null;
+  function watch(on) { if (on !== watching && (hostV >= 23 || extensionHost)) { watching = on; tell('portraitWatch',{on}); } }
+  function refresh() { main.refresh(); portrait.refresh(); portraitPreview.refresh(); previews.forEach(p => p.refresh()); watch(settings().kind === 'portrait' && appearance.eyes && !calm && !paused()); }
+  const overlays = new MutationObserver(refresh);
   for (const id of ['log','sheet','hist','pdfs','ink']) overlays.observe($('#' + id), {attributes:true, attributeFilter:['hidden']});
-  return {refresh() { main.refresh(); previews.forEach(p => p.refresh()); }, pause() { main.pause(); previews.forEach(p => p.pause()); }};
+  return {refresh,point:(x,y) => portrait.point(x,y),pause() { watch(false); main.pause(); portrait.pause(); portraitPreview.pause(); previews.forEach(p => p.pause()); }};
 }
 asciiWallpaper = createArtwork();
+asciiWallpaper.refresh();
 
 // ---- rendering ----
 const log = $('#log');

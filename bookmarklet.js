@@ -11,6 +11,8 @@ P.win=function(){var sc=W.screen||{},pw=sc.availWidth>0?Math.min(Math.max(Math.r
 P.bounds=function(){if(P.full||P.expanded&&!P.min||(P.dock&&!P.min)){return;}var w=P.min?P.pet?P.pw:P.mw:Math.min(P.w,W.innerWidth-32),h=P.min?P.pet?P.ph:P.mh:Math.min(P.h,W.innerHeight-32);P.r=Math.max(0,Math.min(P.r,W.innerWidth-w));P.b=Math.max(0,Math.min(P.b,W.innerHeight-h));};
 /* Pointer events can arrive several times per frame. Keep their state current, then paint once. */
 P.schedulePlace=function(now){P.placeNow=P.placeNow||now;if(P.placeFrame){return;}P.placeFrame=requestAnimationFrame(function(){var n=P.placeNow;P.placeFrame=0;P.placeNow=0;P.place(n);});};
+/* The portrait stays in the panel. Only real pointer coordinates cross the frame, at most 30 times per second. */
+D.addEventListener("pointermove",function(e){if(!e.isTrusted||e.pointerType==="touch"||!P.eyeOn||!P.open||P.min||!P.f||performance.now()-(P.eyeAt||0)<33){return;}P.eyeAt=performance.now();var r=P.f.getBoundingClientRect();P.f.contentWindow.postMessage({type:"portraitPoint",x:e.clientX-r.left,y:e.clientY-r.top},O);},{passive:true});
 P.place=function(now){
 var f=P.f;if(!f){return;}
 var s=f.style,vw=W.innerWidth,vh=W.innerHeight,w,h,big=P.full||P.expanded&&!P.min,dk=P.dock&&!P.min&&!big;
@@ -335,6 +337,7 @@ else if(t==="show"){s.visibility="visible";}
 else if(t==="close"){P.hide();}
 else if(t==="drag"){P.r-=+d.dx||0;P.b-=+d.dy||0;P.bounds();P.schedulePlace();}
 else if(t==="where"){reply({pos:{r:P.r,b:P.b},size:{w:P.w,h:P.h},dw:P.dw});}
+else if(t==="portraitWatch"){P.eyeOn=d.on===true;}
 else if(t==="min"){var pt=d.on&&d.pet?1:0,ok2=d.w>0&&d.h>0;if(pt&&ok2){P.pw=P.min&&P.pet?Math.min(P.pw,+d.w):+d.w;P.ph=P.min&&P.pet?Math.min(P.ph,+d.h):+d.h;}P.pet=pt;P.min=d.on?1:0;if(ok2){P.mw=+d.w;P.mh=+d.h;}if(pt&&d.pos&&d.pos.r>=0&&d.pos.b>=0){P.r=+d.pos.r;P.b=+d.pos.b;}P.place();}
 else if(t==="glass"){P.glass=d.on?1:0;P.place(1);reply({light:P.lit()});}
 else if(t==="clear"){P.clear=d.on?1:0;P.place(1);reply({light:P.lit()});}

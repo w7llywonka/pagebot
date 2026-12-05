@@ -19,7 +19,7 @@ const PUB = path.join(__dirname, 'public');
 const PORT = process.env.PORT || 3000;
 // pagebot's version. It's written into the bookmark people drag from the homepage, so raise it by one to release an
 // update: panels opened from an older bookmark then send people to the homepage to drag the new one.
-const VERSION = 22; // 22: detailed multi-arm Galaxy, Terra Light/Medium instead of Claude, and retired Cat theme; 21: orbiting Galaxy; 20: floating artwork and cursor removal; 18: full-page view; 13: minimized pets; 12: browser tools.
+const VERSION = 23; // 23: stationary colored-ASCII Cat portrait with eye tracking and blinking; 22: detailed multi-arm Galaxy and Terra presets; 21: orbiting Galaxy; 20: floating artwork and cursor removal; 18: full-page view; 13: minimized pets; 12: browser tools.
 const MODELS = configuredModels(process.env);
 const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
 // An optional extra model runs on OpenRouter credits when its key is configured.
@@ -51,7 +51,7 @@ const SEARCH_USD = 0.01; // $10 per 1,000 web searches
 const SEARCH_TOKENS = 3000; // rough prompt tokens one search's results add, for estimates
 
 // prefs are what the panel changes; limits cap each question. Both live in the settings table.
-const THEMES = ['clear', 'winter', 'galaxy'];
+const THEMES = ['clear', 'winter', 'galaxy', 'portrait'];
 const DEFAULT_MODEL = OPENAI_KEY || !OPENROUTER_KEY ? 'terra_light' : 'openrouter';
 const DEFAULT_PREFS = { theme: 'winter', model: DEFAULT_MODEL, web: false, actions: false, actionsAuto: false }; // actionsAuto: page actions skip permissions
 const LIMIT_RANGES = { maxTokens: [256, 100000], pageTokens: [500, 50000], maxSearches: [1, 10] }; // no answer may exceed 100,000 tokens
