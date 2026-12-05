@@ -579,7 +579,7 @@ details.tv summary{cursor:pointer;color:var(--muted);font-size:13px}
       <button class="btn ghost sm" type="button" data-b="clear">Clear selection</button>
       <span class="msg" id="bulkMsg"></span>
       <div class="bulkuse" id="bulkUse" hidden>
-        <div><span class="bl">Sonnet</span><button class="btn ghost sm" type="button" data-b="sonnet-on" data-l="Allow Sonnet">Allow</button><button class="btn ghost sm" type="button" data-b="sonnet-off" data-l="No Sonnet">Take away</button></div>
+        <div><span class="bl">Terra Medium</span><button class="btn ghost sm" type="button" data-b="sonnet-on" data-l="Allow Terra Medium">Allow</button><button class="btn ghost sm" type="button" data-b="sonnet-off" data-l="No Terra Medium">Take away</button></div>
         <div><span class="bl">Web search</span><button class="btn ghost sm" type="button" data-b="web-on" data-l="Allow web search">Allow</button><button class="btn ghost sm" type="button" data-b="web-off" data-l="No web search">Take away</button></div>
         <div><span class="bl">PDF uploads</span><button class="btn ghost sm" type="button" data-b="pdf-on" data-l="Allow PDF uploads">Allow</button><button class="btn ghost sm" type="button" data-b="pdf-off" data-l="No PDF uploads">Take away</button></div>
         <div><span class="bl">Page actions</span><button class="btn ghost sm" type="button" data-b="actions-on" data-l="Allow page actions">Allow</button><button class="btn ghost sm" type="button" data-b="actions-off" data-l="No page actions">Take away</button></div>
@@ -616,7 +616,7 @@ details.tv summary{cursor:pointer;color:var(--muted);font-size:13px}
         <div class="inl"><div class="seg" id="dKind" role="group" aria-label="Kind of daily limit for new people"><button type="button" data-k="tokens">Tokens</button><button type="button" data-k="usd">Dollars</button><button type="button" data-k="none">No limit</button></div>
         <input id="dValue" type="number" min="0" step="any" aria-label="Daily limit for new people"><span class="unit" id="dUnit"></span></div>
       </div>
-      <div class="field"><span class="fl">Can use</span><label class="ck"><input type="checkbox" id="dSonnet"> Sonnet 5.5</label><label class="ck"><input type="checkbox" id="dWeb"> Web search</label><label class="ck"><input type="checkbox" id="dPdf"> PDF uploads</label><label class="ck"><input type="checkbox" id="dActions"> Page actions</label></div>
+      <div class="field"><span class="fl">Can use</span><label class="ck"><input type="checkbox" id="dSonnet"> Terra Medium</label><label class="ck"><input type="checkbox" id="dWeb"> Web search</label><label class="ck"><input type="checkbox" id="dPdf"> PDF uploads</label><label class="ck"><input type="checkbox" id="dActions"> Page actions</label></div>
       <div class="btns" style="margin-top:14px"><button class="btn" type="button" id="dSave">Save defaults</button></div>
       <div class="msg" id="dMsg"></div>
     </div>
@@ -1285,7 +1285,7 @@ const until = t => { const s = (new Date(t) - Date.now()) / 1000; return s <= 60
 const banWhat = b => b.kind === 'terminate' ? 'Terminated' : b.kind === 'restrict' ? `Restricted for ${banDur(b.hours)}`
   : `Banned ${b.hours == null ? 'permanently' : 'for ' + banDur(b.hours)}`;
 // what a restriction takes away, in a few words
-const lostText = l => [l?.noSonnet && 'no Sonnet', l?.noWeb && 'no web search', l?.noPdf && 'no PDF uploads', l?.noActions && 'no page actions', l?.limitKind && `daily limit ${limitText(l.limitKind, l.limitValue)}`].filter(Boolean).join(', ');
+const lostText = l => [l?.noSonnet && 'no Terra Medium', l?.noWeb && 'no web search', l?.noPdf && 'no PDF uploads', l?.noActions && 'no page actions', l?.limitKind && `daily limit ${limitText(l.limitKind, l.limitValue)}`].filter(Boolean).join(', ');
 const BAN_STATES = {
   active: b => b.endsAt ? `${until(b.endsAt)} left` : 'in force',
   ended: () => 'over, not re-activated yet',
@@ -1417,7 +1417,7 @@ function moderationBox(u) {
     len.setAttribute('aria-label', 'Length');
     // what a restriction takes away
     const rbox = mk('div', 'rform'), cks = mk('div'), cb = label => { const l = mk('label', 'ck'), c = mk('input'); c.type = 'checkbox'; l.append(c, label); return [l, c]; };
-    const [ls, cs] = cb('Take away Sonnet'), [lw, cw] = cb('Take away web search'), [lpd, cpd] = cb('Take away PDF uploads'), [la, ca] = cb('Take away page actions');
+    const [ls, cs] = cb('Take away Terra Medium'), [lw, cw] = cb('Take away web search'), [lpd, cpd] = cb('Take away PDF uploads'), [la, ca] = cb('Take away page actions');
     cks.append(ls, lw, lpd, la);
     const lim = mk('div', 'inl'), lseg = segBox('Daily limit while restricted'), lval = mk('input'), lunit = mk('span', 'unit');
     let lkind = 'none';
@@ -1515,7 +1515,7 @@ const PCOLS = [
   { key: 'last', label: 'Last active', v: u => u.lastSeen ? +new Date(u.lastSeen) : 0 },
   { key: 'joined', label: 'Joined', v: u => +new Date(u.createdAt) },
 ];
-const accessText = u => (u.allowSonnet ? 'Sonnet' : 'Haiku only') + (u.allowWeb ? ', web' : '') + (u.allowPdf ? ', PDF' : '') + (u.allowActions ? ', actions' : '');
+const accessText = u => (u.allowSonnet ? 'Terra Medium' : 'Light only') + (u.allowWeb ? ', web' : '') + (u.allowPdf ? ', PDF' : '') + (u.allowActions ? ', actions' : '');
 // marks a value a restriction is overriding; their own setting comes back when it ends
 function rTag(u, own) { const t = mk('span', 'tag warn', 'restricted'); t.title = `Restricted until ${fullFmt.format(new Date(u.restriction.endsAt))}. Their own setting: ${own}`; return t; }
 function todayCell(u) {
@@ -1593,7 +1593,7 @@ $('#pExport').onclick = () => {
   const d = S.users; if (!d) return;
   download('pagebot-people', [
     ['Name', 'Status', 'Daily limit type', 'Daily limit', 'Today tokens', 'Today cost (USD)', 'Questions 7d', 'Tokens 7d', 'Cost 7d (USD)', 'Questions all time', 'Tokens all time', 'Cost all time (USD)',
-      'Sonnet', 'Web search', 'PDF uploads', 'Page actions', 'Passcode', 'Ban', 'Ban reason', 'Restriction', 'Restriction ends', 'Restriction reason', 'Shared a browser with', 'Devices', 'Last active', 'Last question', 'Joined', 'Accepted', 'Their note', 'Private note'],
+      'Terra Medium', 'Web search', 'PDF uploads', 'Page actions', 'Passcode', 'Ban', 'Ban reason', 'Restriction', 'Restriction ends', 'Restriction reason', 'Shared a browser with', 'Devices', 'Last active', 'Last question', 'Joined', 'Accepted', 'Their note', 'Private note'],
     ...d.users.map(u => [u.name, u.status, u.limitKind || 'none', u.limitValue ?? '', u.today.tokens, u.today.usd.toFixed(4), u.week.questions, u.week.tokens, u.week.usd.toFixed(4),
       u.total.questions, u.total.tokens, u.total.usd.toFixed(4), u.allowSonnet ? 'yes' : 'no', u.allowWeb ? 'yes' : 'no', u.allowPdf ? 'yes' : 'no', u.allowActions ? 'yes' : 'no', u.passcode ? 'yes' : 'no',
       u.ban ? banWhat(u.ban) + ` (${banStatus(u.ban)})` : '', u.ban?.reason || '',
@@ -1830,7 +1830,7 @@ function editor(u) {
   inl.append(seg, input, unitL); setKind(kind);
   const f2 = mk('div', 'field'); f2.appendChild(mk('span', 'fl', 'Can use'));
   const cb = (label, on) => { const l = mk('label', 'ck'), c = mk('input'); c.type = 'checkbox'; c.checked = on; l.append(c, label); return [l, c]; };
-  const [ls, cs] = cb('Sonnet 5.5', u.allowSonnet), [lw, cw] = cb('Web search', u.allowWeb), [lpd, cpd] = cb('PDF uploads', u.allowPdf), [la, ca] = cb('Page actions', u.allowActions);
+  const [ls, cs] = cb('Terra Medium', u.allowSonnet), [lw, cw] = cb('Web search', u.allowWeb), [lpd, cpd] = cb('PDF uploads', u.allowPdf), [la, ca] = cb('Page actions', u.allowActions);
   f2.append(ls, lw, lpd, la);
   const f3 = mk('div', 'field'), nl = mk('label', '', 'Private note (only you see it)'), note = mk('input');
   note.maxLength = 300; note.value = u.adminNote; note.placeholder = 'e.g. Sam from class'; note.style.width = '100%';
@@ -1894,7 +1894,7 @@ function accountBox(u) {
   // the five ways to stop someone, from gentlest to final, said once where you choose
   const kinds = mk('dl', 'kinds');
   for (const [k, v] of [
-    ['Restrict', 'They keep using pagebot with less (no Sonnet, web search, PDFs or page actions, or a lower daily limit) for a set time, with your reason.'],
+    ['Restrict', 'They keep using pagebot with less (no Terra Medium, web search, PDFs or page actions, or a lower daily limit) for a set time, with your reason.'],
     ['Turn off', 'They can’t use pagebot until you turn it back on. They’re told it’s been turned off, with no reason.'],
     ['Ban', 'Locked out for a set time or for good, with your reason. They can appeal.'],
     ['Terminate', `Locked out with your reason, and the account is deleted in ${S.users.terminateDays} days unless you reverse it. They can appeal; that name and browser can’t sign up again.`],

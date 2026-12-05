@@ -9,7 +9,7 @@
 (function () {
   var t = 'winter';
   try { t = localStorage.getItem('pb_theme') || t; } catch (e) {}
-  if (!['clear', 'winter', 'galaxy', 'cat'].includes(t)) t = 'winter';
+  if (!['clear', 'winter', 'galaxy'].includes(t)) t = 'winter';
   if (new URLSearchParams(location.search).get('host') === 'extension' && t === 'clear') t = 'winter';
   document.documentElement.setAttribute('data-theme', t);
   try {
@@ -1618,7 +1618,7 @@ header{background:var(--panel);border:0;box-shadow:none;gap:2px;padding-inline:2
 #sheet h3{font-size:calc(12px * var(--text-scale));font-weight:550}.sh,.hhead,.phead{background:var(--bg)}
 #sheet .card{border:0;border-radius:10px;background:var(--panel);box-shadow:none}
 #sheet .sec{margin-bottom:26px}#sheet .row{padding-block:15px}
-#sheet .themes{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#sheet .themes{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 #sheet .sw{padding:4px;border-radius:10px;background:var(--panel)}#sheet .sw .pv{height:100px;border-radius:7px;overflow:hidden;background-size:cover;background-position:center}
 #sheet .sw .pv canvas{width:100%;height:100%;display:block;position:absolute;inset:0}
 #sheet .sw[data-t=winter] .pv{background:#e8eff2}#sheet .sw[data-t=galaxy] .pv{background:#15131e}#sheet .sw[data-t=cat] .pv{background:#eeebe6}
@@ -1801,7 +1801,7 @@ body.expanded .grip{display:none}#expandBtn[aria-pressed=true]{background:var(--
           <section class="sec">
             <h3>How it answers</h3>
             <div class="card">
-              <div class="row s" id="modelRow"><div class="rt"><b class="rl" id="modelLbl">Model</b><span class="rh">Haiku is quick and good for most questions. Sonnet takes a little longer and thinks harder.</span></div><div class="rc"><div class="seg" id="modelSeg" role="radiogroup" aria-labelledby="modelLbl"></div></div></div>
+              <div class="row s" id="modelRow"><div class="rt"><b class="rl" id="modelLbl">Model</b><span class="rh">Terra Light uses light reasoning for everyday questions. Terra Medium gives harder questions more thinking time.</span></div><div class="rc"><div class="seg" id="modelSeg" role="radiogroup" aria-labelledby="modelLbl"></div></div></div>
               <div class="row"><div class="rt"><b class="rl" id="webLbl">Web search</b><span class="rh" id="webTogNote">Let pagebot look things up online while it answers.</span></div><div class="rc"><button class="tg" id="webTog" type="button" role="switch" aria-checked="false" aria-labelledby="webLbl"></button></div></div>
             </div>
           </section>
@@ -1821,7 +1821,7 @@ body.expanded .grip{display:none}#expandBtn[aria-pressed=true]{background:var(--
             <p class="fine" id="glassNote" hidden>To make <span id="glassName">Clear</span> see-through on every site, including dark-mode ones, drag the button from the pagebot homepage to your bookmarks bar again.</p></section>
           <section class="sec" id="wallpaperSec"><h3>ASCII artwork &amp; surfaces</h3>
             <div class="card appearance-fields">
-              <div class="field"><label for="wallpaperPreset">ASCII scene</label><select id="wallpaperPreset"><option value="theme">Match the theme</option><option value="winter">Winter forest</option><option value="galaxy">Deep space</option><option value="nebula">Violet nebula</option><option value="cat">Black cat</option><option value="none">Plain background</option><option value="custom" hidden>Your uploaded artwork</option></select><small>Your references become shaded characters. Clear keeps the page beneath the panel visible.</small>
+              <div class="field"><label for="wallpaperPreset">ASCII scene</label><select id="wallpaperPreset"><option value="theme">Match the theme</option><option value="winter">Winter forest</option><option value="galaxy">Deep space</option><option value="nebula">Violet nebula</option><option value="none">Plain background</option><option value="custom" hidden>Your uploaded artwork</option></select><small>Your references become shaded characters. Clear keeps the page beneath the panel visible.</small>
                 <div class="appearance-inline"><button class="ghost" id="wallpaperUpload" type="button">Make ASCII from a picture</button><button class="ghost" id="wallpaperRemove" type="button" hidden>Remove upload</button></div><input id="wallpaperFile" type="file" accept="image/jpeg,image/png,image/webp" hidden><p class="fine" id="wallpaperStatus" role="status" aria-live="polite">Artwork is prepared and saved on this browser.</p></div>
               <div class="field"><label for="artDetail">Character detail</label><select id="artDetail"><option value="standard">Standard · clear characters</option><option value="fine">Fine · more shading</option><option value="ultra">Ultra · finest detail</option></select><small>Adapts to the panel size. Full page gives the scene more room.</small></div>
               <div class="field" id="artMotionField"><div class="appearance-inline"><label id="artMotionLbl">Scene animation</label><button class="tg" id="artMotion" type="button" role="switch" aria-checked="true" aria-labelledby="artMotionLbl"></button></div><small id="artMotionHelp">Pause or resume the theme animation. Reduced motion keeps it still.</small></div>
@@ -1837,12 +1837,6 @@ body.expanded .grip{display:none}#expandBtn[aria-pressed=true]{background:var(--
             <div class="field"><label for="textSize">Text size</label><select id="textSize"><option value="13">Small</option><option value="14">Default</option><option value="16">Large</option><option value="18">Extra large</option></select></div>
             <div class="field"><label for="accentColor">Accent color</label><div class="appearance-inline"><input id="accentColor" type="color"><button class="ghost" id="accentReset" type="button">Use theme color</button></div><small>Button text adjusts automatically for contrast.</small></div>
           </div></section>
-          <section class="sec" id="catThemeSec" hidden><h3>Your curious shadow</h3><div class="card">
-            <div class="row"><div class="rt"><b class="rl" id="catVisibleLbl">Show the cat</b><span class="rh">A wide-eyed black cat that keeps you company without catching your clicks.</span></div><div class="rc"><button class="tg" id="catVisible" type="button" role="switch" aria-checked="true" aria-labelledby="catVisibleLbl"></button></div></div>
-            <div class="row"><div class="rt"><b class="rl" id="catFollowLbl">Follow the cursor</b><span class="rh">Keep the cat nearby as you move. Reduced motion lets it watch from one spot.</span></div><div class="rc"><button class="tg" id="catFollow" type="button" role="switch" aria-checked="true" aria-labelledby="catFollowLbl"></button></div></div>
-            <div class="row"><div class="rt"><b class="rl" id="catReactLbl">Play with the page</b><span class="rh">Looks around, blinks, pounces after clicks and perks up while you scroll or type.</span></div><div class="rc"><button class="tg" id="catReact" type="button" role="switch" aria-checked="true" aria-labelledby="catReactLbl"></button></div></div>
-            <div class="row"><div class="rt"><label class="rl" for="catSize">Cat size</label></div><div class="rc"><select id="catSize"><option value="0.85">Small</option><option value="1">Medium</option><option value="1.2">Large</option></select></div></div>
-          </div><p class="fine" id="catHostNote" hidden>For the cat to follow you onto the page as well, get the latest bookmark from the homepage. It can already play inside Pagebot.</p></section>
           <section class="sec"><h3>Motion</h3>
             <div class="card"><div class="row s"><div class="rt"><b class="rl" id="motLbl">Movement</b><span class="rh">Less turns off fades, slides and companion movement to save power. “Match my device” follows your device’s setting.</span></div><div class="rc"><div class="seg" id="motionSeg" role="radiogroup" aria-labelledby="motLbl"></div></div></div></div></section>
           <section class="sec"><h3>Reading</h3>
@@ -2086,7 +2080,7 @@ body.expanded .grip{display:none}#expandBtn[aria-pressed=true]{background:var(--
         <button class="pill" id="webPill" type="button" title="Web search is on. Click to turn it off." hidden>🌐<span class="pl">Web</span><i>×</i></button>
         <button class="pill" id="actPill" type="button" hidden>🖱<span class="pl">Actions</span><b class="au" id="actTag" hidden>auto</b><i>×</i></button>
       </div>
-      <button class="tb model" id="modelBtn" type="button" aria-haspopup="menu" aria-expanded="false"><span id="modelName">Haiku 5.5</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button class="tb model" id="modelBtn" type="button" aria-haspopup="menu" aria-expanded="false"><span id="modelName">Terra Light</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
       <button class="go" id="sendBtn" type="button" title="Send (Enter)" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
     </div>
   </div>
@@ -2172,9 +2166,9 @@ applyDensity(); addEventListener('storage', e => { if (e.key === 'pb_density') a
 let token = store.get('pb_token');
 const device = early.device; // this browser's random id, made by the head script
 let cfg = null; // /api/boot
-let prefs = { theme: store.get('pb_theme') || 'winter', model: 'haiku', web: false };
+let prefs = { theme: store.get('pb_theme') || 'winter', model: 'terra_light', web: false };
 let limits = { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 };
-let models = [{ key: 'haiku', label: 'Haiku 5.5' }, { key: 'sonnet', label: 'Sonnet 5.5' }];
+let models = [{ key: 'terra_light', label: 'GPT-6.1 Terra Light' }, { key: 'terra_medium', label: 'GPT-6.1 Terra Medium' }];
 let view = 'boot', convId = null, pageOn = true, img = null, imgKind = 'shot', busy = false, stream = null, video = null;
 let area = null; // the region you picked, as fractions of the shared frame; while it's set, every message sends a new shot of it
 let minimized = false, unseen = false;
@@ -2226,8 +2220,8 @@ const fromHost = e => {
   const d = e.data || {};
   if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); }
   else if (d.type === 'restore') { setMin(false); claim(); }
-  else if (d.type === 'open') { catHidden = false; catHostSig = ''; syncCatTheme(); asciiWallpaper?.refresh(); petHostVisible(true); claim(); if (opening) opening = false; else refreshOnOpen(); if (histOpen) loadHist(); } // history left open while the panel was hidden gets fresh
-  else if (d.type === 'hidden') { catHidden = true; syncCatTheme(); asciiWallpaper?.pause(); opening = false; petHostVisible(false); release(); }
+  else if (d.type === 'open') { panelHidden = false; retiredCatCleared = false; clearRetiredCat(); asciiWallpaper?.refresh(); petHostVisible(true); claim(); if (opening) opening = false; else refreshOnOpen(); if (histOpen) loadHist(); } // history left open while the panel was hidden gets fresh
+  else if (d.type === 'hidden') { panelHidden = true; asciiWallpaper?.pause(); opening = false; petHostVisible(false); release(); }
   else if (d.type === 'sel') setSel(String(d.text || ''));
 };
 addEventListener('message', fromHost);
@@ -2247,7 +2241,6 @@ const THEMES = [
   ['clear', 'Clear', 'transparent', '#b1ddf5', 'transparent', '#eff7fc'],
   ['winter', 'Winter', '#e8eff2', '#355c72', '#d3e2ea', '#233b48'],
   ['galaxy', 'Galaxy', '#15131e', '#c8b3e0', '#383044', '#f2eef7'],
-  ['cat', 'Cat', '#eeebe6', '#3b5c6d', '#d9e2e5', '#29343b'],
 ];
 const light = matchMedia('(prefers-color-scheme: light)');
 const resolveTheme = t => extensionHost && t === 'clear' ? 'winter' : THEMES.some(x => x[0] === t) ? t : 'winter';
@@ -2285,7 +2278,7 @@ function syncClear(recheck) {
     root.dataset.page = r.light ? 'light' : 'dark'; applyAppearance();
   });
 }
-const WALLPAPERS = { winter: '/assets/wallpapers/winter.jpg', galaxy: '/assets/wallpapers/galaxy.jpg', nebula: '/assets/wallpapers/nebula.jpg', cat: '/assets/cat.webp' };
+const WALLPAPERS = { winter: '/assets/wallpapers/winter.jpg', galaxy: '/assets/wallpapers/galaxy.jpg', nebula: '/assets/wallpapers/nebula.jpg' };
 const THEME_NOTE = { clear: 'The page beneath', winter: 'Snow, mist & slate', galaxy: 'Ink & muted violet', cat: 'Stone, fur & blue eyes' };
 for (const [key, name, bg, acc, user, text] of THEMES) {
   const b = el('button', 'sw', '<span class="pv"><i></i><u></u><b></b></span><span class="nm"></span><span class="ds"></span>');
@@ -2305,7 +2298,7 @@ syncClear(); // the theme painted on the first frame may already be glass or cle
 
 // ---- browser-local appearance: bounded values, one versioned record, no account or chat data ----
 const APPEARANCE_KEY = 'pb_appearance_v1';
-const APPEARANCE_DEFAULTS = { wallpaper: 'theme', image: null, dim: 12, blur: 0, detail: 'fine', ambient: true, reactive: true, power: 55, transparency: 3, font: 'inter', size: 14, accent: '', catVisible: true, catFollow: true, catReact: true, catSize: 1 };
+const APPEARANCE_DEFAULTS = { wallpaper: 'theme', image: null, dim: 12, blur: 0, detail: 'fine', ambient: true, reactive: true, power: 55, transparency: 3, font: 'inter', size: 14, accent: '' };
 const FONT_STACKS = { inter: 'Inter,ui-sans-serif,system-ui,sans-serif', rounded: 'ui-rounded,"SF Pro Rounded",Inter,system-ui,sans-serif', humanist: 'Verdana,"Trebuchet MS",Inter,sans-serif', serif: 'Georgia,"Times New Roman",serif' };
 function validWallpaper(image) {
   return typeof image === 'string' && image.length <= 1200000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image);
@@ -2320,15 +2313,13 @@ function prepareWallpaper(picture) {
 }
 function cleanAppearance(raw) {
   const a = { ...APPEARANCE_DEFAULTS }, p = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  for (const [key, options] of Object.entries({ wallpaper: ['theme', 'winter', 'galaxy', 'nebula', 'cat', 'none', 'custom'], font: Object.keys(FONT_STACKS), detail: ['standard', 'fine', 'ultra'] })) if (options.includes(p[key])) a[key] = p[key];
+  for (const [key, options] of Object.entries({ wallpaper: ['theme', 'winter', 'galaxy', 'nebula', 'none', 'custom'], font: Object.keys(FONT_STACKS), detail: ['standard', 'fine', 'ultra'] })) if (options.includes(p[key])) a[key] = p[key];
   for (const [key, min, max] of [['dim', 0, 80], ['blur', 0, 20], ['transparency', 0, 12], ['power', 0, 100]]) if (typeof p[key] === 'number' && Number.isFinite(p[key])) a[key] = Math.round(Math.max(min, Math.min(max, p[key])));
   if (typeof p.reactive === 'boolean') a.reactive = p.reactive;
   if (typeof p.ambient === 'boolean') a.ambient = p.ambient;
   if ([13, 14, 16, 18].includes(p.size)) a.size = p.size;
   if (typeof p.accent === 'string' && /^#[\da-f]{6}$/i.test(p.accent)) a.accent = p.accent;
   if (validWallpaper(p.image)) a.image = p.image;
-  for (const key of ['catVisible', 'catFollow', 'catReact']) if (typeof p[key] === 'boolean') a[key] = p[key];
-  if ([.85, 1, 1.2].includes(p.catSize)) a.catSize = p.catSize;
   if (a.wallpaper === 'custom' && !a.image) a.wallpaper = 'theme';
   return a;
 }
@@ -2336,9 +2327,12 @@ function readAppearance() { try { return cleanAppearance(JSON.parse(store.get(AP
 let appearance = readAppearance();
 let wallpaperRevision = 0;
 let asciiWallpaper = null;
-let catLocal = null, catHostSig = '', catInside = true, catHidden = false, catSeq = 0;
-let catArt = null, catArtLoading = false, catArtSent = false, catLegacyCleared = false;
-const catEpoch = performance.timeOrigin;
+let panelHidden = false, retiredCatCleared = false, retiredCatSerial = 0;
+function clearRetiredCat() {
+  if (retiredCatCleared || !(hostV >= 16 || extensionHost && ver >= 16)) return;
+  retiredCatCleared = true;
+  ask('tool', {name:'cat',input:{on:false,epoch:performance.timeOrigin,serial:++retiredCatSerial}}).catch(() => {});
+}
 // The accent can be any colour. Choose the foreground with the larger measured WCAG contrast.
 function accentInk(hex) {
   const rgb = hex.slice(1).match(/../g).map(x => parseInt(x, 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
@@ -2361,7 +2355,7 @@ function applyAppearance() {
     s.setProperty('--text-accent', '#' + safe.map(x => x.toString(16).padStart(2, '0')).join(''));
   } else s.removeProperty('--text-accent');
   if (extensionHost) tell('appearance', { theme: root.dataset.theme, accent: a.accent, ink: a.accent ? accentInk(a.accent) : '', font: a.font });
-  renderAppearance(); syncCatTheme();
+  renderAppearance(); clearRetiredCat();
 }
 function saveAppearance(patch) {
   const next = cleanAppearance({ ...appearance, ...patch });
@@ -2384,11 +2378,6 @@ function renderAppearance() {
   $('#artMotionHelp').textContent = winter ? 'Little ASCII snowflakes drift down. Pause whenever you like; reduced motion keeps them still.' : 'Spiral arms and stars orbit a bright center. Pause whenever you like; reduced motion keeps them still.';
   $('#wallpaperRemove').hidden = !appearance.image;
   $('#wallpaperPreset option[value=custom]').hidden = !appearance.image;
-  $('#catThemeSec').hidden = prefs.theme !== 'cat';
-  for (const [id, key] of [['catVisible','catVisible'],['catFollow','catFollow'],['catReact','catReact']]) $('#' + id).setAttribute('aria-checked', String(appearance[key]));
-  $('#catSize').value = String(appearance.catSize);
-  $('#catHostNote').hidden = extensionHost && ver >= 18 || hostV >= 18 || standalone;
-  if (extensionHost && ver < 18) $('#catHostNote').textContent = 'Download and reload the latest extension for the ASCII cat to play on the page too.';
   $('#accentColor').value = appearance.accent || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
   for (const id of ['wallpaperPreset', 'wallpaperDim', 'wallpaperBlur', 'surfaceTransparency', 'wallpaperUpload', 'artDetail', 'artReactive']) $('#' + id).disabled = prefs.theme === 'clear';
   $('#artReactive').disabled = prefs.theme === 'clear' || galaxy;
@@ -2397,8 +2386,6 @@ function renderAppearance() {
 for (const [id, key, numeric] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim', true], ['wallpaperBlur', 'blur', true], ['surfaceTransparency', 'transparency', true], ['fontChoice', 'font'], ['textSize', 'size', true], ['accentColor', 'accent'], ['artDetail', 'detail'], ['artPower', 'power', true]]) {
   $('#' + id).addEventListener(numeric || id === 'accentColor' ? 'input' : 'change', e => { if (key === 'wallpaper') wallpaperRevision++; saveAppearance({ [key]: numeric ? +e.target.value : e.target.value }); });
 }
-for (const key of ['catVisible', 'catFollow', 'catReact']) $('#' + key).onclick = () => saveAppearance({ [key]: !appearance[key] });
-$('#catSize').onchange = e => saveAppearance({ catSize: +e.target.value });
 $('#artReactive').onclick = () => saveAppearance({ reactive: !appearance.reactive });
 $('#artMotion').onclick = () => saveAppearance({ ambient: !appearance.ambient });
 $('#accentReset').onclick = () => saveAppearance({ accent: '' });
@@ -2429,199 +2416,8 @@ $('#appearanceReset').onclick = () => {
 };
 addEventListener('storage', e => { if (e.key === APPEARANCE_KEY || e.key === null) { wallpaperRevision++; appearance = readAppearance(); applyAppearance(); } });
 
-/* BEGIN SHARED CAT COMPANION */
-function createCatCompanion(doc, options) {
-  var win = doc.defaultView, canvas = doc.createElement('canvas'), stage = doc.createElement('canvas'), pen = canvas.getContext('2d'), g = stage.getContext('2d', {willReadFrequently:true}), portrait = null, artStamp = '';
-  stage.width = 132; stage.height = 120;
-  var cfg = { follow: true, react: true, calm: false, size: 1, visible: true }, raf = 0, idle = 0, last = 0, until = 0, mode = 'idle';
-  var x = 20, y = 20, tx = 20, ty = 20, px = 80, py = 80, look = 0, gazeY = 0, alive = true, frames = 0;
-  var w = 242, h = 220, started = false, pointerAt = 0;
-  canvas.id = options.id || '__pagebot_cat'; canvas.setAttribute('aria-hidden', 'true');
-  canvas.style.cssText = 'all:initial;position:fixed;left:0;top:0;pointer-events:none!important;z-index:2147483645;contain:layout style;';
-  (options.mount || doc.documentElement).appendChild(canvas);
-  function bound(n, a, b) { return Math.max(a, Math.min(Math.max(a, b), n)); }
-  function bounds() {
-    tx = bound(tx, 0, win.innerWidth - w); ty = bound(ty, 0, win.innerHeight - h);
-    x = bound(x, 0, win.innerWidth - w); y = bound(y, 0, win.innerHeight - h);
-  }
-  function draw(now) {
-    if (until && now >= until) { mode = 'idle'; until = 0; }
-    frames++; canvas.dataset.frames = String(frames); canvas.dataset.state = mode;
-    canvas.dataset.look = look.toFixed(2) + ',' + gazeY.toFixed(2);
-    canvas.style.setProperty('transform', 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0)', 'important');
-    var dpr = Math.min(win.devicePixelRatio || 1, 2), hop = mode === 'pounce' || mode === 'happy' ? Math.sin(bound((until - now) / 650, 0, 1) * Math.PI) * (mode === 'happy' ? 3 : 8) : mode === 'scroll' ? 3 : 0;
-    var signature = [Math.round(look * 7), Math.round(gazeY * 7), mode, Math.round(hop), mode === 'type' ? Math.round(Math.sin(now / 70) * 3) : 0, cfg.size].join('|');
-    if (signature === artStamp) return;
-    artStamp = signature;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 132, 120);
-    if (!portrait) return;
-    g.save(); g.translate(66, 118 - hop); g.rotate(cfg.calm ? 0 : look * .025); g.translate(-66, -118);
-    g.drawImage(portrait, 6, 0, 120, 120);
-    // Move the original eye detail within its iris. The fur and face remain the reference artwork.
-    var blink = mode === 'blink' || mode === 'nap';
-    for (var eye of [[56.2, 34.4, 4.2], [75.8, 32.3, 4]]) {
-      var cx = eye[0], cy = eye[1], r = eye[2];
-      g.save(); g.beginPath(); g.ellipse(cx, cy, r, r * .94, 0, 0, Math.PI * 2); g.clip();
-      if (blink) {
-        g.fillStyle = '#18212a'; g.fillRect(cx - r, cy - r, r * 2, r * 2);
-        g.strokeStyle = '#4d5a63'; g.lineWidth = .55; g.beginPath(); g.moveTo(cx - r, cy); g.quadraticCurveTo(cx, cy + 1, cx + r, cy); g.stroke();
-      } else {
-        g.fillStyle = '#778f99'; g.fillRect(cx - r, cy - r, r * 2, r * 2);
-        g.drawImage(portrait, (cx - 6 - r) / 120 * 96, (cy - r) / 120 * 96, r / 120 * 192, r / 120 * 192, cx - r + look * .9, cy - r + gazeY * .7, r * 2, r * 2);
-      }
-      g.restore();
-    }
-    if (mode === 'type') {
-      var tap = Math.sin(now / 70) * 1.2;
-      g.drawImage(portrait, 34.5, 84, 13.5, 10.5, 49, 105 + tap, 17, 13);
-    }
-    g.restore();
-    // Only characters reach the visible canvas. The reference bitmap stays on the offscreen stage.
-    var pixels = g.getImageData(0, 0, 132, 120).data, chars = ' .,:;-+=*#%@', inks = ['#17384b','#264b60','#3a6177','#52798e','#7397aa','#98b6c5','#bed6e1','#e2f0f5'], count = 0;
-    pen.setTransform(dpr * cfg.size, 0, 0, dpr * cfg.size, 0, 0); pen.clearRect(0, 0, 242, 220);
-    pen.font = '600 6.72px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace'; pen.textBaseline = 'top';
-    for (var row = 0; row < 36; row++) for (var col = 0; col < 60; col++) {
-      var sx = Math.min(131, Math.floor((col + .5) * 132 / 60)), sy = Math.min(119, Math.floor((row + .5) * 120 / 36)), at = (sy * 132 + sx) * 4;
-      if (pixels[at + 3] < 70) continue;
-      var lum = (.2126 * pixels[at] + .7152 * pixels[at + 1] + .0722 * pixels[at + 2]) / 255;
-      var weight = 1 - Math.min(.93, Math.pow(lum * 1.8, .7));
-      pen.fillStyle = inks[Math.min(7, Math.floor(lum * 12))];
-      pen.fillText(chars[Math.min(10, Math.max(1, Math.floor(weight * 11)))], col * 242 / 60, row * 220 / 36); count++;
-    }
-    // Larger character-built eyes retain the reference's expression at companion size.
-    for (var face of [[103,63],[139,59]]) {
-      var ex = face[0], ey = face[1]; pen.save(); pen.beginPath(); pen.ellipse(ex,ey,12,10,0,0,Math.PI*2); pen.clip(); pen.clearRect(ex-13,ey-11,26,22); pen.restore();
-      pen.fillStyle = '#31566d'; pen.font = '600 7.5px ui-monospace,monospace';
-      if (blink) pen.fillText('___',ex-7,ey-3);
-      else {
-        pen.fillText('.--.',ex-9,ey-11); pen.fillText('(',ex-14,ey-3); pen.fillText(')',ex+10,ey-3); pen.fillText("'--'",ex-9,ey+5);
-        pen.fillStyle = '#102c40'; pen.font = '700 10px ui-monospace,monospace'; pen.fillText('@',ex-3+look*3,ey-5+gazeY*2);
-      }
-    }
-    pen.fillStyle='#244a60';pen.font='600 7px ui-monospace,monospace';pen.fillText('v',118,79);pen.fillText('w',118,87);
-    canvas.dataset.render = 'ascii'; canvas.dataset.glyphs = String(count);
-  }
-  function setArt(art) {
-    if (!art || typeof art.pixels !== 'string' || art.pixels.length !== 49152 || !/^[A-Za-z0-9+/]+=*$/.test(art.pixels)) return;
-    try {
-      var raw = win.atob(art.pixels); if (raw.length !== 96 * 96 * 4) return;
-      var pixels = new Uint8ClampedArray(raw.length); for (var i = 0; i < raw.length; i++) pixels[i] = raw.charCodeAt(i);
-      portrait = doc.createElement('canvas'); portrait.width = portrait.height = 96;
-      portrait.getContext('2d').putImageData(new win.ImageData(pixels, 96, 96), 0, 0); canvas.dataset.portrait = 'true';
-    } catch { /* Invalid artwork leaves the companion hidden; it never executes content. */ }
-  }
-  function schedule() { if (alive && cfg.visible && !doc.hidden && !raf) raf = win.requestAnimationFrame(frame); }
-  function frame(now) {
-    raf = 0; if (!alive || !cfg.visible || doc.hidden) return;
-    if (last && now - last < 1000 / 30) return schedule(); last = now;
-    bounds();
-    var moving = !cfg.calm && cfg.follow && Math.hypot(tx - x, ty - y) > .7;
-    if (moving) { x += (tx - x) * .16; y += (ty - y) * .16; }
-    if (now - pointerAt < 2000) { look = bound((px - x - w / 2) / 60, -1, 1); gazeY = bound((py - y - h / 2) / 60, -1, 1); }
-    if (until && now >= until) { mode = 'idle'; until = 0; }
-    draw(now);
-    if (moving || until > now && !cfg.calm) schedule();
-  }
-  function blinkLater() {
-    win.clearTimeout(idle);
-    if (!alive || !cfg.visible || cfg.calm || !cfg.react || doc.hidden) return;
-    idle = win.setTimeout(function () { look = Math.random() * 1.6 - .8; gazeY = Math.random() * .6 - .3; reaction('blink'); blinkLater(); }, 3200 + Math.random() * 2400);
-  }
-  function reaction(kind) {
-    if (!cfg.react || cfg.calm || !cfg.visible || doc.hidden) return;
-    mode = kind; until = win.performance.now() + (kind === 'blink' ? 150 : kind === 'type' ? 350 : 650); schedule();
-  }
-  function pointer(e) {
-    if (!cfg.visible || doc.hidden) return;
-    px = e.clientX; py = e.clientY; pointerAt = win.performance.now();
-    look = bound((px - x - w / 2) / 100, -1, 1); gazeY = bound((py - y - h / 2) / 80, -1, 1);
-    if (cfg.follow && !cfg.calm) {
-      tx = px + (px > win.innerWidth - w - 42 ? -w - 32 : 32);
-      ty = py + (py > win.innerHeight - h - 35 ? -h - 24 : 24); bounds();
-    }
-    if (cfg.calm) draw(win.performance.now()); else schedule();
-  }
-  function aim(e) { if (!e.isTrusted && e.target && e.target.getBoundingClientRect) { var r = e.target.getBoundingClientRect(); pointer({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }); } else pointer(e); }
-  function click(e) { aim(e); reaction('pounce'); }
-  function scroll() { reaction('scroll'); }
-  function input(e) { if (!e.isTrusted && e.target && e.target.getBoundingClientRect) aim(e); reaction('type'); }
-  function resize() { bounds(); draw(win.performance.now()); }
-  function visibility() {
-    win.cancelAnimationFrame(raf); raf = 0; win.clearTimeout(idle);
-    if (!doc.hidden && cfg.visible) { draw(win.performance.now()); blinkLater(); }
-  }
-  function update(next) {
-    if (next.art) setArt(next.art);
-    for (var key of ['follow', 'react', 'calm', 'visible']) if (typeof next[key] === 'boolean') cfg[key] = next[key];
-    if (next.size === .85 || next.size === 1 || next.size === 1.2) cfg.size = next.size;
-    w = 242 * cfg.size; h = 220 * cfg.size; artStamp = '';
-    var dpr = Math.min(win.devicePixelRatio || 1, 2); canvas.width = Math.ceil(w * dpr); canvas.height = Math.ceil(h * dpr); canvas.style.setProperty('width', w + 'px', 'important'); canvas.style.setProperty('height', h + 'px', 'important');
-    canvas.style.setProperty('display', cfg.visible && portrait ? 'block' : 'none', 'important');
-    canvas.dataset.visible = String(!!(cfg.visible && portrait));
-    if (!started) { x = tx = Math.max(0, options.home ? (win.innerWidth - w) / 2 : win.innerWidth - w - 20); y = ty = Math.max(0, options.home ? 90 : win.innerHeight - h - 140); started = true; }
-    if (cfg.calm || !cfg.react) { mode = 'idle'; until = 0; }
-    bounds(); win.cancelAnimationFrame(raf); raf = 0;
-    if (cfg.visible) { draw(win.performance.now()); blinkLater(); if (until && !cfg.calm) schedule(); } else win.clearTimeout(idle);
-    if (next.mood) reaction(next.mood === 'working' ? 'type' : next.mood === 'done' ? 'happy' : 'blink');
-  }
-  doc.addEventListener('pointermove', pointer, { passive: true }); doc.addEventListener('click', click, { passive: true });
-  doc.addEventListener('scroll', scroll, { passive: true, capture: true }); doc.addEventListener('input', input, { passive: true });
-  doc.addEventListener('visibilitychange', visibility); win.addEventListener('resize', resize);
-  update(options);
-  return { update: update, element: canvas, react: reaction, destroy: function () {
-    alive = false; win.cancelAnimationFrame(raf); win.clearTimeout(idle);  canvas.remove();
-    doc.removeEventListener('pointermove', pointer); doc.removeEventListener('click', click); doc.removeEventListener('scroll', scroll, true); doc.removeEventListener('input', input);
-    doc.removeEventListener('visibilitychange', visibility); win.removeEventListener('resize', resize);
-  } };
-}
-/* END SHARED CAT COMPANION */
-async function loadCatArt() {
-  if (catArt || catArtLoading) return;
-  catArtLoading = true;
-  try {
-    const image = new Image(); image.src = WALLPAPERS.cat; await image.decode();
-    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 96;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true }); ctx.drawImage(image, 0, 0, 96, 96);
-    const bytes = ctx.getImageData(0, 0, 96, 96).data; let raw = '';
-    for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    // A bounded bitmap crosses once; the host needs no image request, data URL or CSP exception.
-    catArt = { pixels: btoa(raw) }; syncCatTheme();
-  } catch {
-    $('#catHostNote').hidden = false; $('#catHostNote').textContent = 'Couldn’t load the cat artwork. Reload Pagebot to try again.';
-  }
-}
-function syncCatTheme() {
-  if (prefs.theme === 'cat' && appearance.catVisible) loadCatArt();
-  const on = prefs.theme === 'cat' && appearance.catVisible && !minimized && !catHidden && !!catArt;
-  const settings = { follow: appearance.catFollow, react: appearance.catReact, calm, size: appearance.catSize };
-  if (on) {
-    if (!catLocal) { catInside = standalone || document.documentElement.matches(':hover'); catLocal = createCatCompanion(document, { ...settings, art: catArt, home: true, id: 'catCompanion', mount: body, visible: catInside }); }
-    catLocal.update({ ...settings, visible: catInside });
-  } else { catLocal?.destroy(); catLocal = null; }
-  if ((extensionHost && ver >= 18 || hostV >= 18) && (on || catHostSig)) {
-    const input = { ...settings, on, visible: on && !catInside }, signature = JSON.stringify(input);
-    if (signature !== catHostSig) {
-      catHostSig = signature;
-      const art = on && !catArtSent ? catArt : undefined;
-      catArtSent = on;
-      const serial = ++catSeq;
-      ask('tool', { name: 'cat', input: { ...input, ...(art && { art }), epoch: catEpoch, serial } }).then(r => {
-        if (serial === catSeq && r?.on === true && r.ready === false && !art && prefs.theme === 'cat' && !minimized && !catHidden) {
-          catArtSent = false; catHostSig = ''; syncCatTheme(); // navigation replaced the host's cached helper
-        }
-      }).catch(() => {});
-    }
-  } else if ((extensionHost && ver >= 16 && ver < 18 || hostV >= 16 && hostV < 18) && !catLegacyCleared) {
-    catLegacyCleared = true; ask('tool', { name: 'cat', input: { on: false, epoch: catEpoch, serial: ++catSeq } }).catch(() => {});
-  }
-}
-function catMood(mood) {
-  if (prefs.theme !== 'cat' || !appearance.catVisible || !appearance.catReact || calm || minimized || catHidden) return;
-  catLocal?.react(mood === 'done' ? 'happy' : mood === 'working' ? 'type' : 'blink');
-}
-document.addEventListener('pointerenter', () => { catInside = true; syncCatTheme(); });
-document.addEventListener('pointerleave', () => { catInside = false; syncCatTheme(); });
-document.addEventListener('pbmotion', () => syncCatTheme());
+// Retire an existing reference cat on older bookmarklet and extension hosts.
+clearRetiredCat();
 applyAppearance();
 /* BEGIN SHARED ASCII SCENE */
 function createAsciiScene(doc, options) {
@@ -2632,6 +2428,7 @@ function createAsciiScene(doc, options) {
   let cw = 4, ch = 8, width = 0, height = 0, dpr = 1, effect = 0, loadedRevision = 0;
   let phase = 0, cursor = null, snow = [], weatherSize = '', motionTheme = '', melted = 0, seed = 0x504247;
   let galaxyRows = [], orbitStars = [], skyStars = [], disc = null;
+  let photoBitmap = null, photo = null;
   const settings = () => options.settings();
   const paused = () => dead || doc.hidden || !!options.paused?.();
   const quiet = () => !!options.quiet?.() || options.still;
@@ -2659,7 +2456,8 @@ function createAsciiScene(doc, options) {
     width = Math.round(canvas.clientWidth); height = Math.round(canvas.clientHeight);
     if (width < 1 || height < 1) return false;
     dpr = Math.min(win.devicePixelRatio || 1, 2, Math.sqrt(2000000 / (width * height)));
-    const cell = options.still ? 2.7 : {standard:5, fine:3.6, ultra:2.8}[s.detail] || 3.6;
+    const spiral = s.theme === 'galaxy' && (s.kind === 'galaxy' || s.kind === 'nebula');
+    const cell = options.still ? spiral ? 1.8 : 2.7 : (spiral ? {standard:3.6, fine:2.1, ultra:1.5} : {standard:5, fine:3.6, ultra:2.8})[s.detail] || 3.6;
     cw = Math.max(cell, width / 280); ch = cw * 1.9;
     const css = win.getComputedStyle(doc.documentElement), dark = s.theme === 'galaxy';
     const bg = rgb(options.still ? s.theme === 'galaxy' ? '#15131e' : s.theme === 'cat' ? '#eeebe6' : '#e8eff2' : css.getPropertyValue('--bg').trim());
@@ -2704,42 +2502,58 @@ function createAsciiScene(doc, options) {
   }
   function buildGalaxy(cols, rows) {
     // Cache geometry and reference grain once. Only the arms' phase changes between frames.
-    disc = {x:width * .5, y:height * (options.still ? .5 : .36), radius:Math.min(width * .6, height * .72), cos:Math.cos(.48), sin:Math.sin(.48)};
-    colors[7] = '#f3eaff';
+    const artHeight = options.still || doc.body?.classList.contains('expanded') ? height : height * .55;
+    disc = {x:width * .5, y:artHeight * .52, radius:Math.min(width * .46, artHeight * .56), cos:Math.cos(.42), sin:Math.sin(.42), flatten:.68};
+    colors = ['#3e3b63','#5d5083','#8064a2','#a084c1','#bca0da','#d1b9ec','#e2d9f6','#fff4ff'];
+    if (photoBitmap !== bitmap) {
+      // A small polar lookup lets real reference-cloud detail rotate with the arms.
+      photoBitmap = bitmap; photo = new Uint8Array(128 * 512);
+      for (let ring = 0; ring < 128; ring++) {
+        const r = (ring + .5) / 128 * 1.12;
+        for (let a = 0; a < 512; a++) {
+          const angle = a / 512 * Math.PI * 2;
+          const [lum, alpha] = pixel(bitmap.width * (.5 + Math.cos(angle) * r * .48), bitmap.height * (.5 + Math.sin(angle) * r * .48));
+          photo[ring * 512 + a] = Math.round((lum / 255) ** .58 * alpha * 255);
+        }
+      }
+    }
     for (let row = 0; row < rows; row++) {
       const samples = [];
       for (let col = 0; col < cols; col++) {
         const dx = (col + .5) * cw - disc.x, dy = (row + .5) * ch - disc.y;
-        const u = (dx * disc.cos + dy * disc.sin) / disc.radius, v = (-dx * disc.sin + dy * disc.cos) / (disc.radius * .48);
+        const u = (dx * disc.cos + dy * disc.sin) / disc.radius, v = (-dx * disc.sin + dy * disc.cos) / (disc.radius * disc.flatten);
         const r = Math.hypot(u, v); if (r > 1.12) continue;
         const edge = bound((1.12 - r) / .25, 0, 1), lum = pixel((col + .5) / cols * bitmap.width, (row + .5) / rows * bitmap.height)[0] / 255;
         const grain = Math.sin(col * 12.9898 + row * 78.233) * 43758.5453;
-        samples.push({col, r, angle:Math.atan2(v, u), twist:Math.log(r + .1) * 2.15, speed:.11 + .16 / (.5 + r), grain:.68 + lum * .45 + (grain - Math.floor(grain)) * .22,
-          core:.95 * Math.exp(-r * r / .011) + .34 * Math.exp(-r * r / .07), halo:.13 * Math.exp(-r * 1.35) * edge,
-          arm:.86 * Math.exp(-r * 1.15) * (1 - Math.exp(-r * 9)) * edge});
+        const bulge = Math.hypot(dx, dy) / disc.radius;
+        samples.push({col, r, ring:Math.min(127,Math.floor(r / 1.12 * 128)), angle:Math.atan2(v, u), twist:Math.log(r + .16) * 4.3, speed:.11 + .16 / (.5 + r), grain:.68 + lum * .45 + (grain - Math.floor(grain)) * .22,
+          core:1.65 * Math.exp(-bulge * bulge / .009) + .4 * Math.exp(-bulge * bulge / .05), halo:.22 * Math.exp(-r * 1.5) * edge,
+          arm:.75 * Math.exp(-r * .85) * (1 - Math.exp(-r * 8)) * edge});
       }
       if (samples.length) galaxyRows.push({y:row * ch, samples, lines:Array.from({length:8}, () => Array(cols).fill(' '))});
     }
     orbitStars = Array.from({length:options.still ? 20 : bound(Math.round(disc.radius / cw), 32, 96)}, (_, i) => {
       const r = .18 + ((i * .61803398875 + .17) % 1) * .85;
-      return {r, angle:Math.log(r + .1) * 2.15 + i % 2 * Math.PI + Math.sin(i * 7.13) * .12, speed:.11 + .16 / (.5 + r), char:i % 11 === 0 ? '+' : i % 5 === 0 ? '*' : '.'};
+      return {r, angle:Math.log(r + .16) * 4.3 + i % 4 * Math.PI / 2 + Math.sin(i * 7.13) * .12, speed:.11 + .16 / (.5 + r), char:i % 11 === 0 ? '+' : i % 5 === 0 ? '*' : '.'};
     });
-    skyStars = Array.from({length:Math.min(56, Math.max(16, Math.round(width * height / 18000)))}, (_, i) => ({x:(i * 83.731 + i * i * 9.43) % width, y:(i * 53.777) % height}));
+    skyStars = Array.from({length:Math.min(180, Math.max(48, Math.round(width * height / 4500)))}, (_, i) => ({x:(i * 83.731 + i * i * 9.43) % width, y:(i * 53.777) % height}));
     canvas.dataset.galaxy = 'spiral'; canvas.dataset.orbits = String(orbitStars.length);
   }
   function drawSpiral(g, time) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.textBaseline = 'top';
-    g.font = '500 ' + (cw / .6) + 'px ' + mono;
+    g.font = '600 ' + (cw / .6) + 'px ' + mono;
     // Bounded shear keeps the arms fluid without winding them into rings during long sessions.
-    const spin = time * .2, shear = Math.sin(time * .16) * 3.2;
+    const spin = time * .2, shear = Math.sin(time * .16) * 3.2, galaxyChars = ' .,:;+=*#%@';
     for (const row of galaxyRows) {
       row.lines.forEach(line => line.fill(' '));
       for (const c of row.samples) {
         const angle = c.angle - spin - shear * (c.speed - .2), turn = angle - c.twist;
-        const arms = (.5 + Math.cos(turn * 2) * .5) ** 3 + (.5 + Math.cos(turn * 2 - .8) * .5) ** 7 * .2;
-        const cloud = .82 + Math.sin(angle * 9 - c.r * 27) * .18;
-        const value = bound(c.core + c.halo + c.arm * arms * c.grain * cloud, 0, 1), level = Math.min(chars.length - 1, Math.floor(value * chars.length));
-        if (level) row.lines[Math.min(7, Math.floor(value * 8))][c.col] = chars[level];
+        const arms = (.5 + Math.cos(turn * 4) * .5) ** 3 + (.5 + Math.cos(turn * 4 - 1.3) * .5) ** 7 * .18;
+        const cloud = .78 + Math.sin(angle * 13 - c.r * 37) * .13 + Math.sin(angle * 31 + c.r * 62) * .09;
+        const dust = 1 - (.5 + Math.sin(turn * 8 + c.r * 29) * .5) ** 8 * .28;
+        const turns = angle / (Math.PI * 2), texture = photo[(c.ring << 9) + Math.floor((turns - Math.floor(turns)) * 512)] / 255;
+        const value = bound(c.core + c.halo + c.arm * (arms * c.grain * cloud * dust * .76 + texture * .5), 0, 1), level = Math.min(galaxyChars.length - 1, Math.floor(value * galaxyChars.length));
+        if (level) row.lines[Math.min(7, Math.floor(value * 8))][c.col] = galaxyChars[level];
       }
     }
     for (let tone = 0; tone < 8; tone++) {
@@ -2749,8 +2563,8 @@ function createAsciiScene(doc, options) {
     // Upright star glyphs follow the same differential rotation as their spiral arm.
     g.font = (options.still ? '5px ' : '10px ') + mono;
     for (let i = 0; i < orbitStars.length; i++) {
-      const s = orbitStars[i], angle = s.angle + spin + shear * (s.speed - .2), u = Math.cos(angle) * s.r * disc.radius, v = Math.sin(angle) * s.r * disc.radius * .48;
-      g.globalAlpha = .65 + Math.sin(time * .65 + i * 2.3) * .2; g.fillStyle = colors[i % 4 === 0 ? 7 : 6];
+      const s = orbitStars[i], angle = s.angle + spin + shear * (s.speed - .2), u = Math.cos(angle) * s.r * disc.radius, v = Math.sin(angle) * s.r * disc.radius * disc.flatten;
+      g.globalAlpha = .65 + Math.sin(time * .65 + i * 2.3) * .2; g.fillStyle = i % 4 === 0 ? '#bfdaff' : colors[6];
       g.fillText(s.char, disc.x + u * disc.cos - v * disc.sin, disc.y + u * disc.sin + v * disc.cos);
     }
     g.font = (options.still ? '5px ' : '8px ') + mono; g.fillStyle = colors[3];
@@ -2824,7 +2638,7 @@ function createAsciiScene(doc, options) {
   function paint(now) {
     raf = 0; if (paused()) return;
     const s = settings(), moving = animated(s);
-    if (lastFrame && now - lastFrame < 1000 / 30 && (moving || point)) return request();
+    if (lastFrame && now - lastFrame < 1000 / (s.theme === 'galaxy' ? 24 : 30) && (moving || point)) return request();
     const dt = lastFrame ? bound((now - lastFrame) / 1000, 0, .06) : 0; lastFrame = now;
     if ((!stamp || renderedSource !== source) && !rebuild(s)) return;
     if (moving) phase += dt;
@@ -2885,10 +2699,10 @@ function createArtwork() {
   };
   const main = createAsciiScene(document, {
     canvas:$('#asciiWall'), settings, quiet:() => calm,
-    paused:() => minimized || catHidden || $('#log').hidden || !$('#sheet').hidden || !$('#hist').hidden || !$('#pdfs').hidden || !$('#ink').hidden,
+    paused:() => minimized || panelHidden || $('#log').hidden || !$('#sheet').hidden || !$('#hist').hidden || !$('#pdfs').hidden || !$('#ink').hidden,
     error:() => { $('#wallpaperStatus').textContent = 'Couldn’t prepare this ASCII scene. Choose another reference or upload one.'; },
   });
-  const previews = ['winter', 'galaxy', 'cat'].map(kind => createAsciiScene(document, {
+  const previews = ['winter', 'galaxy'].map(kind => createAsciiScene(document, {
     canvas:$(`.sw[data-t=${kind}] canvas`), still:true,
     settings:() => ({kind, theme:kind, src:WALLPAPERS[kind], detail:'fine', reactive:false}),
   }));
@@ -3539,7 +3353,7 @@ $('#newBtn').onclick = startNewChat;
 // Screen sharing stays on when the panel closes, so the next screenshot doesn't ask again. It ends when you stop it
 // (+ menu or Chrome's own bar), log out, or leave the page.
 function closePanel() {
-  catHidden = true; syncCatTheme();
+  panelHidden = true;
   asciiWallpaper?.pause();
   if (actRun) ctrl?.abort(); // an answer acting on the page stops when you close the panel
   if (embedded) { release(); tell('close'); } // the bookmarklet answers with "hidden" once it has faded out
@@ -3742,7 +3556,7 @@ function renderRst() {
   $('#rst').hidden = !r;
   if (!r) return;
   const l = r.limits || {}, lost = [];
-  if (l.noSonnet) lost.push('no Sonnet');
+  if (l.noSonnet) lost.push('no Terra Medium');
   if (l.noWeb) lost.push('no web search');
   if (l.noActions) lost.push('no page actions');
   if (l.noPdf) lost.push('no PDF uploads');
@@ -4309,9 +4123,9 @@ for (const [n, label] of TOK) {
   b.onclick = () => savePrefs({ maxTokens: n });
   $('#tokSeg').appendChild(b);
 }
-const MODEL_INFO = { haiku: ['⚡', 'Good for most questions', 'Quick'], sonnet: ['✦', 'Thinks harder, a little slower', 'Thorough'], openai: ['☾', 'Fast, low-cost answers from OpenAI'], openrouter: ['◆', 'An extra model, through OpenRouter'] };
+const MODEL_INFO = { terra_light: ['◦', 'Light reasoning for everyday questions', 'Light'], terra_medium: ['◉', 'More reasoning for harder questions', 'Medium'], haiku: ['⚡', 'Good for most questions', 'Quick'], sonnet: ['✦', 'Thinks harder, a little slower', 'Thorough'], openai: ['☾', 'Fast, low-cost answers from OpenAI'], openrouter: ['◆', 'An extra model, through OpenRouter'] };
 const modelWord = x => (MODEL_INFO[x.key] || [])[2] || x.label; // what it does; a model without one goes by its name
-const pdfModelHint = () => models.some(x => x.key === 'openai') ? 'Can’t read PDFs. Use Claude or an OpenAI model in this chat' : 'Can’t read PDFs. Use Haiku or Sonnet in this chat';
+const pdfModelHint = () => 'Can’t read PDFs. Choose Terra Light or Terra Medium for this chat';
 function renderPrefs() {
   const webOk = !isUser() || !!cfg.user?.allowWeb;
   if (!webOk) prefs.web = false;
@@ -4375,7 +4189,7 @@ function actWhy() { // why page actions can't be used here ('' when they can)
   if (standalone) return 'They need a web page. Open pagebot from your bookmark while you’re on one';
   if (isUser() && cfg.user?.allowActions === false) return 'Not on for you. Ask the owner';
   if (!pageV12) return 'Drag the new bookmark from the homepage to use them';
-  if (prefs.model === 'openrouter') return 'Choose Claude or an OpenAI model for page actions';
+  if (prefs.model === 'openrouter') return 'Choose Terra or another OpenAI model for page actions';
   return '';
 }
 const actsOn = () => !!prefs.actions && !actWhy();
@@ -4963,13 +4777,12 @@ for (const [head, rows] of KEYS) {
 const hd = $('header');
 if (hostV2) { $('#minBtn').hidden = false; body.classList.add('movable'); }
 function setStatus() {
-  catMood(busy ? 'working' : 'done');
   $('#mstat').className = 'mstat' + (minimized && busy ? ' busy' : minimized && unseen ? ' new' : '');
   petState();
 }
 function setMin(on) {
   if (!hostV2 || minimized === on) return;
-  minimized = on; syncCatTheme(); body.classList.toggle('min', on);
+  minimized = on; body.classList.toggle('min', on);
   $('#minBtn').title = on ? 'Expand' : 'Minimize';
   if (on) { closeSheet(); closeHistory(); closeMenus(); release(); } else unseen = false;
   const asPet = on ? petOn() : petMode;

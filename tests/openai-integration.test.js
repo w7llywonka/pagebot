@@ -65,7 +65,7 @@ before(async () => {
       }
       send({ type: 'response.output_item.done', output_index: index, item });
     }
-    if (!spec.cut) send({ type: 'response.completed', response: { id: 'resp_' + calls.length, model: body.model, status: 'completed', output, usage } });
+    if (!spec.cut) send({ type: 'response.completed', response: { id: 'resp_' + calls.length, model: body.model, status: 'completed', output, usage:spec.usage || usage } });
     res.end();
   }).listen(0, '127.0.0.1'); await once(mock, 'listening');
   const portServer = createServer().listen(0, '127.0.0.1'); await once(portServer, 'listening');
@@ -96,19 +96,40 @@ after(async () => {
 
 test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DATABASE_URL to run PostgreSQL integration tests.' }, async t => {
   t.afterEach(() => { script = null; });
-  await t.test('OpenAI-only boot, preferences and existing Claude preferences select Luna without exposing the key', async () => {
+  await t.test('Terra presets replace Claude preferences without exposing the key', async () => {
     const boot = (await api('/api/boot')).data;
-    assert.deepEqual(boot.models, [{ key: 'openai', label: 'GPT-6 Luna' }]);
-    assert.equal(boot.prefs.model, 'openai');
+    assert.deepEqual(boot.models, [{key:'terra_light',label:'GPT-6.1 Terra Light'},{key:'terra_medium',label:'GPT-6.1 Terra Medium'},{ key: 'openai', label: 'GPT-6 Luna' }]);
+    assert.equal(boot.prefs.model, 'terra_light');
     assert.ok(!JSON.stringify(boot).includes('local-fixture-only'));
     await api('/api/prefs', { method: 'POST', body: { model: 'openai' } });
     assert.equal((await api('/api/boot')).data.prefs.model, 'openai');
     await db.query("UPDATE settings SET value=$1 WHERE key='prefs'", [JSON.stringify({ model: 'haiku' })]);
-    assert.equal((await api('/api/boot')).data.prefs.model, 'openai');
-    assert.equal((await api('/api/boot', { token: user })).data.prefs.model, 'openai');
-    assert.equal((await chat({ model: 'haiku' })).done.model, 'GPT-6 Luna');
+    assert.equal((await api('/api/boot')).data.prefs.model, 'terra_light');
+    assert.equal((await api('/api/boot', { token: user })).data.prefs.model, 'terra_light');
+    assert.equal((await chat({ model: 'haiku' })).done.model, 'GPT-6.1 Terra Light');
+    assert.deepEqual(calls.at(-1).body.reasoning,{effort:'low'});
     assert.equal(calls.at(-1).url, '/openai');
     assert.equal(calls.at(-1).auth, 'Bearer local-fixture-only');
+  });
+  await t.test('Terra Medium sends medium effort and respects the migrated account permission',async()=>{
+    await api('/api/prefs',{method:'POST',body:{model:'terra_medium'}});
+    assert.equal((await api('/api/boot')).data.prefs.model,'terra_medium');
+    assert.equal((await chat({model:'terra_medium'})).done.model,'GPT-6.1 Terra Medium');
+    assert.equal(calls.at(-1).body.model,'gpt-6.1-terra');assert.equal(calls.at(-1).body.reasoning.effort,'medium');
+    const boot=(await api('/api/boot',{token:user})).data;
+    assert.equal(boot.models.find(m=>m.key==='terra_medium').locked,true);
+    assert.equal((await chat({model:'terra_medium'},{token:user})).done.model,'GPT-6.1 Terra Light');
+    assert.equal(calls.at(-1).body.reasoning.effort,'low');
+    await api('/api/prefs',{method:'POST',body:{model:'terra_light'}});
+  });
+  await t.test('Terra cached tokens and long-context costs use the published rates',async()=>{
+    for(const model of ['terra_light','terra_medium']){
+      const r=await chat({model});assert.ok(r.done);assert.equal(r.done.fallback,false);
+      const row=(await db.query("SELECT cost_usd FROM messages WHERE conversation_id=$1 AND role='assistant'",[r.done.conversationId])).rows[0];assert.equal(Number(row.cost_usd),.000137);
+    }
+    script=()=>({usage:{input_tokens:300000,input_tokens_details:{cached_tokens:50000},output_tokens:100}});
+    const r=await chat({model:'terra_medium'});
+    const row=(await db.query("SELECT cost_usd FROM messages WHERE conversation_id=$1 AND role='assistant'",[r.done.conversationId])).rows[0];assert.equal(Number(row.cost_usd),.50575);
   });
   await t.test('page text, selected text, annotated screenshot, site memory and history reach OpenAI', async () => {
     await api('/api/site-memory', { method: 'PUT', body: { site: 'example.com', instructions: 'Use short explanations.' } });

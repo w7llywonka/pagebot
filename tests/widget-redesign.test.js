@@ -145,7 +145,7 @@ browserTest('each new theme is in the picker, applies to the panel, is saved as 
   await f.ready();
   await f.frame.locator('#setBtn').click();
   await f.frame.locator('#tab-appearance').click(); // the picker is in Settings > Appearance
-  assert.equal(await f.frame.locator('.themes .sw').count(), 4);
+  assert.equal(await f.frame.locator('.themes .sw').count(), 3);
   for (const name of NEW_THEMES) {
     await f.frame.locator(`.sw[data-t=${name}]`).click();
     assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), name);
@@ -173,7 +173,7 @@ browserTest('Settings keeps its sections and exposes curated finishes with accur
   assert.deepEqual(await f.frame.locator('#stabs [role=tab] b').allInnerTexts(), ['Answers', 'Look & feel', 'Site notes & shortcuts', 'Clicking for you', 'Your chats & files', 'Privacy', 'Account', 'Your usage', 'Help & shortcuts']);
   await f.frame.locator('#tab-appearance').click();
   const names = await f.frame.locator('.themes .sw .nm').allInnerTexts();
-  assert.deepEqual(names, ['Clear', 'Winter', 'Galaxy', 'Cat']);
+  assert.deepEqual(names, ['Clear', 'Winter', 'Galaxy']);
   // a swatch carries its theme's colours, like the older ones
   assert.equal(await f.frame.locator('.sw[data-t=winter]').evaluate(e => e.style.getPropertyValue('--sw-acc')), '#355c72');
   assert.equal(await f.frame.locator('.sw[data-t=galaxy]').evaluate(e => e.style.getPropertyValue('--sw-acc')), '#c8b3e0');

@@ -1,6 +1,5 @@
 import express from 'express';
 import pg from 'pg';
-import Anthropic from '@anthropic-ai/sdk';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
@@ -9,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readRouterStream } from './lib/router-stream.js';
 import { createOpenAI } from './lib/openai.js';
+import { configuredModels, migrateModelKey } from './lib/models.js';
 import { createPages, sendEncoded, sendJson, shortHash } from './lib/delivery.js';
 import { sendExtensionZip } from './lib/extension-package.js';
 
@@ -19,25 +19,11 @@ const PUB = path.join(__dirname, 'public');
 const PORT = process.env.PORT || 3000;
 // pagebot's version. It's written into the bookmark people drag from the homepage, so raise it by one to release an
 // update: panels opened from an older bookmark then send people to the homepage to drag the new one.
-const VERSION = 21; // 21: reference-inspired ASCII spiral Galaxy with orbiting stars; 20: remove the action-cursor overlay and reveal floating artwork; 19: Galaxy motion and cursor-melting ASCII snow; 18: detailed ASCII scenes, reference-cat characters and full-page view; 17: quieter phone interface; 15: appearance settings; 14: complete page paragraphs; 13: minimized pets; 12: browser page tools; 11: viewport-relative size; 10: stricter page-action checks.
-// Claude's web search tool versions differ per model.
-const MODELS = {
-  haiku: { id: process.env.HAIKU_MODEL || process.env.MODEL || 'claude-haiku-5-5', label: 'Haiku 5.5', search: 'web_search_20250305' },
-  sonnet: { id: process.env.SONNET_MODEL || 'claude-sonnet-5-5', label: 'Sonnet 5.5', search: 'web_search_20260209', fallback: process.env.SONNET_FALLBACK !== 'off', updates: process.env.SONNET_UPDATES !== 'off' },
-};
+const VERSION = 22; // 22: detailed multi-arm Galaxy, Terra Light/Medium instead of Claude, and retired Cat theme; 21: orbiting Galaxy; 20: floating artwork and cursor removal; 18: full-page view; 13: minimized pets; 12: browser tools.
+const MODELS = configuredModels(process.env);
 const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
-if (OPENAI_KEY) {
-  const id = process.env.OPENAI_MODEL || 'gpt-6-luna';
-  MODELS.openai = { id, label: modelLabel(id), openai: true };
-}
-// a third model that runs on your OpenRouter credits instead of Anthropic's; it only shows up once OPENROUTER_API_KEY is set
+// An optional extra model runs on OpenRouter credits when its key is configured.
 const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY || '';
-if (OPENROUTER_KEY) {
-  const id = process.env.OPENROUTER_MODEL || 'meta/muse-spark-1.3-contributor';
-  MODELS.openrouter = { id, label: process.env.OPENROUTER_MODEL ? modelLabel(id) : 'Muse Spark 1.3', openrouter: true };
-}
-const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
-const UPDATES_BETA = 'thinking-display-updates-2026-08-18'; // page actions on Sonnet: progress notes between browser steps
 const INTERRUPTED = 'This part of the response was interrupted before it finished.'; // a progress note standing in for unfinished work
 // both models think by default and thinking counts toward max_tokens; low effort keeps chat replies quick
 const EFFORT = ['low', 'medium', 'high', 'xhigh', 'max'].includes(process.env.EFFORT) ? process.env.EFFORT : 'low';
@@ -57,6 +43,7 @@ const PRICES = {
   'claude-sonnet-5-5': { in: 2, write: 2.50, read: 0.10, out: 10 },
   'claude-sonnet-5': { in: 2, write: 2.50, read: 0.20, out: 10 },
   'gpt-6-luna': { in: 0.10, write: 0.125, read: 0.01, out: 0.50, long: { over: 272_000, in: 0.20, write: 0.25, read: 0.02, out: 0.75 } },
+  'gpt-6.1-terra': { in: 1, write: 1.25, read: .05, out: 5, long: { over: 272_000, in: 2, write: 2.50, read: .10, out: 7.50 } },
   // OpenRouter's price (October 2026). OpenRouter reports what each answer actually cost; this is for estimates.
   'meta/muse-spark-1.3-contributor': { in: 0.10, write: 0.10, read: 0.002, out: 0.20 },
 };
@@ -64,8 +51,8 @@ const SEARCH_USD = 0.01; // $10 per 1,000 web searches
 const SEARCH_TOKENS = 3000; // rough prompt tokens one search's results add, for estimates
 
 // prefs are what the panel changes; limits cap each question. Both live in the settings table.
-const THEMES = ['clear', 'winter', 'galaxy', 'cat'];
-const DEFAULT_MODEL = !process.env.ANTHROPIC_API_KEY && OPENAI_KEY ? 'openai' : 'haiku';
+const THEMES = ['clear', 'winter', 'galaxy'];
+const DEFAULT_MODEL = OPENAI_KEY || !OPENROUTER_KEY ? 'terra_light' : 'openrouter';
 const DEFAULT_PREFS = { theme: 'winter', model: DEFAULT_MODEL, web: false, actions: false, actionsAuto: false }; // actionsAuto: page actions skip permissions
 const LIMIT_RANGES = { maxTokens: [256, 100000], pageTokens: [500, 50000], maxSearches: [1, 10] }; // no answer may exceed 100,000 tokens
 const DEFAULT_LIMITS = { maxTokens: clampInt(process.env.MAX_TOKENS || 100000, ...LIMIT_RANGES.maxTokens), pageTokens: 5000, maxSearches: 3 };
@@ -100,7 +87,7 @@ const MAX_BAN_REASON = 120, MAX_BAN_NOTE = 1000, MAX_APPEAL = 1000;
 // different daily limit, then goes back to its own settings by itself.
 
 if (!process.env.DATABASE_URL) { console.error('DATABASE_URL is not set'); process.exit(1); }
-if (!process.env.ANTHROPIC_API_KEY && !OPENAI_KEY && !OPENROUTER_KEY) console.warn('No model API key is set — chat will fail.');
+if (!OPENAI_KEY && !OPENROUTER_KEY) console.warn('Set OPENAI_API_KEY for Terra chat. No model API key is configured.');
 if (ADMIN_TOKEN.length < 16) console.warn('ADMIN_TOKEN is missing or under 16 chars — /admin stays locked until you set it.');
 if (process.env.PUBLIC_URL) console.warn('PUBLIC_URL is no longer used (the bookmarklet uses the address you open the homepage from). You can delete it.');
 
@@ -135,7 +122,6 @@ async function together(...jobs) {
   await Promise.all(running);
   return out;
 }
-const anthropic = new Anthropic(); // ANTHROPIC_API_KEY from env
 const openai = createOpenAI({ apiKey: OPENAI_KEY }); // server-side only; never sent to the bookmarklet or panel
 
 // ---------- db ----------
@@ -402,9 +388,8 @@ async function listCommands(uid) {
 }
 function cleanPrefs(p = {}) {
   const o = {};
-  if (THEMES.includes(p.theme)) o.theme = p.theme;
-  if (typeof p.model === 'string' && Object.hasOwn(MODELS, p.model)) o.model =
-    DEFAULT_MODEL === 'openai' && ['haiku', 'sonnet'].includes(p.model) ? DEFAULT_MODEL : p.model;
+  if (THEMES.includes(p.theme) || p.theme === 'cat') o.theme = p.theme === 'cat' ? 'winter' : p.theme;
+  if (typeof p.model === 'string' && Object.hasOwn(MODELS, migrateModelKey(p.model))) o.model = migrateModelKey(p.model);
   if (typeof p.web === 'boolean') o.web = p.web;
   if (typeof p.actions === 'boolean') o.actions = p.actions;
   if (typeof p.actionsAuto === 'boolean') o.actionsAuto = p.actionsAuto;
@@ -463,9 +448,7 @@ async function loadConfig() {
     accountDefaults: { ...DEFAULT_ACCOUNT, ...cleanAccountDefaults(parseJSON(s.account_defaults)) },
   };
 }
-const modelList = () => Object.entries(MODELS)
-  .filter(([, m]) => m.openai || m.openrouter || process.env.ANTHROPIC_API_KEY || !OPENAI_KEY)
-  .map(([key, m]) => ({ key, label: m.label }));
+const modelList = () => Object.entries(MODELS).map(([key, m]) => ({ key, label: m.label }));
 
 // ---------- accounts ----------
 function toUser(r) {
@@ -487,7 +470,7 @@ const userLockMinutes = u => u?.passcode ? u.lockMinutes : 0;
 function prefsFor(cfg, u) {
   if (!u) return cfg.prefs;
   const p = { ...DEFAULT_PREFS, theme: cfg.prefs.theme, ...cleanPrefs(u.prefs) };
-  if (!u.allowSonnet && p.model === 'sonnet') p.model = DEFAULT_MODEL;
+  if (!u.allowSonnet && p.model === 'terra_medium') p.model = DEFAULT_MODEL;
   if (!u.allowWeb) p.web = false;
   if (!u.allowActions) p.actions = false;
   return p;
@@ -497,7 +480,7 @@ function limitsFor(cfg, u) {
   const mine = u ? clampInt(u.prefs.maxTokens ?? cfg.limits.maxTokens, LIMIT_RANGES.maxTokens[0], cap) : cfg.limits.maxTokens;
   return { ...cfg.limits, maxTokens: mine, maxTokensCap: cap };
 }
-const modelsFor = u => modelList().map(m => ({ ...m, locked: !!u && m.key === 'sonnet' && !u.allowSonnet }));
+const modelsFor = u => modelList().map(m => ({ ...m, locked: !!u && m.key === 'terra_medium' && !u.allowSonnet }));
 
 const todayStartSQL = `date_trunc('day', now() AT TIME ZONE $2) AT TIME ZONE $2`;
 async function usageToday(userId) {
@@ -996,7 +979,7 @@ app.post('/api/prefs', limit(60, 'prefs'), auth, async (req, res) => {
     return res.json({ prefs: cfg.prefs, limits: limitsFor(cfg, null) });
   }
   const p = cleanPrefs(b);
-  if (p.model === 'sonnet' && !u.allowSonnet) delete p.model;
+  if (p.model === 'terra_medium' && !u.allowSonnet) delete p.model;
   if (p.web && !u.allowWeb) delete p.web;
   if (p.actions && !u.allowActions) delete p.actions;
   if (b.maxTokens != null) {
@@ -1207,6 +1190,7 @@ You can search the web with the web_search tool. The current date is ${today()}.
 
 // "claude-sonnet-5-5" -> "Sonnet 5.5"; OpenRouter's "meta/muse-spark-1.3" -> "Muse Spark 1.3"
 function modelLabel(id) {
+  if (/^gpt-6\.1-terra(?:-|$)/.test(String(id || ''))) return 'GPT-6.1 Terra';
   for (const m of Object.values(MODELS)) if (m.id === id) return m.label;
   const s = String(id || '');
   if (/^gpt-/.test(s)) return s.replace(/^gpt/, 'GPT').replace(/-([a-z])/g, (_, c) => ' ' + c.toUpperCase());
@@ -1215,7 +1199,7 @@ function modelLabel(id) {
   return name ? name[0].toUpperCase() + name.slice(1) + (v.length ? ' ' + v.join('.') : '') : 'Claude';
 }
 
-const priceFor = id => PRICES[id] || (/^gpt-6-luna(?:-|$)/.test(id) ? PRICES['gpt-6-luna'] : /haiku/.test(id) ? PRICES['claude-haiku-5-5'] : /sonnet-5$/.test(id) ? PRICES['claude-sonnet-5'] : PRICES['claude-sonnet-5-5']);
+const priceFor = id => PRICES[id] || (/^gpt-6\.1-terra(?:-|$)/.test(id) ? PRICES['gpt-6.1-terra'] : /^gpt-6-luna(?:-|$)/.test(id) ? PRICES['gpt-6-luna'] : /haiku/.test(id) ? PRICES['claude-haiku-5-5'] : /sonnet-5$/.test(id) ? PRICES['claude-sonnet-5'] : PRICES['claude-sonnet-5-5']);
 function tokenCost(model, x) {
   let p = priceFor(model);
   const prompt = (x.input_tokens || 0) + (x.cache_read_input_tokens || 0) + (x.cache_creation_input_tokens || 0);
@@ -1568,10 +1552,10 @@ const fenceNote = s => s.replace(/<(\/?)annotated_screenshot\b/gi, '&lt;$1annota
 async function chat(req, res) {
   const b = req.body || {}, u = req.user, cfg = req.cfg;
   const prefs = prefsFor(cfg, u), limits = limitsFor(cfg, u);
-  let modelKey = typeof b.model === 'string' && Object.hasOwn(MODELS, b.model) ? b.model : prefs.model;
-  if (u && modelKey === 'sonnet' && !u.allowSonnet) modelKey = DEFAULT_MODEL;
-  if (DEFAULT_MODEL === 'openai' && ['haiku', 'sonnet'].includes(modelKey)) modelKey = DEFAULT_MODEL;
+  let modelKey = typeof b.model === 'string' && Object.hasOwn(MODELS, migrateModelKey(b.model)) ? migrateModelKey(b.model) : prefs.model;
+  if (u && modelKey === 'terra_medium' && !u.allowSonnet) modelKey = DEFAULT_MODEL;
   const m = MODELS[modelKey];
+  if (m.openai && !OPENAI_KEY) return res.status(503).json({error:u ? 'This model is not configured yet. Ask the owner to enable OpenAI.' : 'Set OPENAI_API_KEY to use Terra and other OpenAI models.'});
   const web = (typeof b.web === 'boolean' ? b.web : prefs.web) && (!u || u.allowWeb);
   // page actions: only when the panel asks (bookmarklet v12), for accounts allowed them
   const acting = b.actions === true && !m.openrouter && (!u || u.allowActions);
@@ -1702,17 +1686,9 @@ async function chat(req, res) {
     await pool.query('UPDATE conversations SET memory_site=$2 WHERE id=$1', [convId, site || '']);
   }
 
-  const params = { model: m.id, max_tokens: maxTokens, system, messages, output_config: { effort: EFFORT } };
+  const params = { model: m.id, max_tokens: maxTokens, system, messages, output_config: { effort: m.effort || EFFORT } };
   if (web || acting) params.tools = [...(web ? [{ type: m.search, name: 'web_search', max_uses: limits.maxSearches }] : []), ...(acting ? ACT_TOOLS : [])];
-  // page actions on Sonnet 5.5: its short notes between browser steps come back as thinking blocks, empty unless asked
-  // for as "updates" (the reasoning itself stays hidden); the panel shows them as progress lines
-  const updates = acting && m.updates;
-  if (updates) params.thinking = { type: 'adaptive', display: 'updates' };
-  // Sonnet 5.5 can decline some requests; the API then retries them on the model Anthropic recommends
-  const betas = [...(m.fallback ? [FALLBACK_BETA] : []), ...(updates ? [UPDATES_BETA] : [])];
-  const api = m.openai ? openai : betas.length ? anthropic.beta.messages : anthropic.messages;
-  if (betas.length) params.betas = betas;
-  if (m.fallback) params.fallbacks = 'default';
+  const api = openai;
 
   res.writeHead(200, {
     'Content-Type': 'application/x-ndjson; charset=utf-8',
@@ -1757,7 +1733,7 @@ async function chat(req, res) {
     // a long server-side search loop can pause the turn; resend it as-is to let it continue. With page actions, a
     // round that ends in tool calls runs them in the page and goes round again with their results.
     for (let i = 0, pauses = 0; i < ACT_MAX + 8 && !closed && !m.openrouter; i++) {
-      stream = m.openai ? api.stream(params, { promptTokens: promptEst }) : api.stream(params);
+      stream = api.stream(params, { promptTokens: promptEst });
       stream.on('text', t => {
         if (gap && reply && !/\s$/.test(reply)) { reply += '\n\n'; out({ t: 'd', v: '\n\n' }); }
         gap = false; reply += t; out({ t: 'd', v: t });
@@ -1766,10 +1742,8 @@ async function chat(req, res) {
         if (ev.type === 'content_block_start' && ev.content_block?.type === 'server_tool_use' && ev.content_block.name === 'web_search') out({ t: 's' });
       });
       stream.on('contentBlock', blk => {
-        if (blk.type === 'thinking') { // page actions on Sonnet: a progress note ('' for reasoning, which stays hidden)
-          const v = updates ? String(blk.thinking || '').trim() : '';
-          if (v && v !== INTERRUPTED) out({ t: 'note', v: v.slice(0, 400) });
-        } else if (blk.type === 'server_tool_use' && blk.name === 'web_search') {
+        if (blk.type === 'thinking') return; // Private reasoning stays hidden.
+        if (blk.type === 'server_tool_use' && blk.name === 'web_search') {
           const q = blk.input?.query;
           if (q) out({ t: 's', q: String(q).slice(0, 200) });
         } else if (blk.type === 'text' && blk.citations?.length) {
@@ -1817,7 +1791,7 @@ async function chat(req, res) {
     }
   } catch (e) {
     failed = e;
-    if (!(e instanceof Anthropic.APIUserAbortError) && e?.name !== 'AbortError') console.error('chat error:', e?.status, e?.message);
+    if (e?.name !== 'AbortError') console.error('chat error:', e?.status, e?.message);
     // a request cut short is still billed for what it used; the SDK keeps the message as far as it got
     cut = stream?.currentMessage;
     if (cut) addUsage(tot, cutUsage(cut), cut.model || m.id);
@@ -1826,7 +1800,7 @@ async function chat(req, res) {
   }
   // Stopped before the model said anything: the panel already shows the question, and the page and screenshot it
   // sent won't be sent again, so keep the question in the chat with an empty, stopped answer.
-  if (closed && !failed && (!final || acts?.cut)) failed = new Anthropic.APIUserAbortError(); // (or while page actions waited)
+  if (closed && !failed && (!final || acts?.cut)) failed = new DOMException(INTERRUPTED, 'AbortError');
   if (!final && !tot.in && !closed) { // nothing reached the model
     if (failed) out({ t: 'err', v: friendly(failed, m.id, u) });
     return void res.end();
@@ -1854,7 +1828,7 @@ async function chat(req, res) {
   }
   out({
     t: 'done', conversationId: convId, usage: u ? (q0 ? { pct: pctOfAnswer(spentNow, q0.limit) } : {}) : { in: tot.in, out: tot.out, usd: tot.usd }, stop: final.stop_reason,
-    model: modelLabel(final.model || m.id), fallback: !!final.model && final.model !== m.id,
+    model: m.effort ? m.label : modelLabel(final.model || m.id), fallback: !m.openai && !!final.model && final.model !== m.id,
     searches: tot.searches, sources: [...sources].slice(0, 8).map(([url, title]) => ({ url, title })),
     ...(cites.length && !refused && { quotes, cites, ...(pdfPages.length && { pdfPages: Array.from(quotes, (_, i) => pdfPages[i] || null) }) }),
     ...(refused && { refusal: final.stop_details?.category || null }),
@@ -1866,12 +1840,12 @@ async function chat(req, res) {
 function friendly(e, model, u) { // u: the account asking (null = the owner, who sees the API's own wording)
   const s = e?.status;
   if (e?.openai && s === 401) return 'OpenAI API key is invalid (check OPENAI_API_KEY).';
-  if (e?.openai && s === 404) return `Model "${model}" not found on OpenAI (check OPENAI_MODEL and your model access).`;
+  if (e?.openai && s === 404) return `Model "${model}" not found on OpenAI (check OPENAI_TERRA_MODEL / OPENAI_MODEL and your model access).`;
   if (e?.router && s === 401) return 'OpenRouter API key is invalid (check OPENROUTER_API_KEY).';
   if (e?.router && s === 402) return 'The OpenRouter account pagebot uses is out of credits and needs topping up. Pick another model for now.';
   if (e?.router && s === 404) return `Model "${model}" not found on OpenRouter (check OPENROUTER_MODEL).`;
-  if (s === 401) return 'Anthropic API key is invalid (check ANTHROPIC_API_KEY).';
-  if (s === 404) return `Model "${model}" not found (check HAIKU_MODEL / SONNET_MODEL).`;
+  if (s === 401) return 'The model API key is invalid. Check the configured provider key.';
+  if (s === 404) return `Model "${model}" is not available. Check its ID and your model access.`;
   if (s === 429) return 'pagebot has hit its rate limit with the model for now. Try again in a moment.';
   if (s === 529 || s === 503) return 'The model’s provider is overloaded right now. Try again in a moment.';
   const msg = (e?.error?.error?.message || e?.message || 'Something went wrong').slice(0, 300);
@@ -2090,13 +2064,6 @@ function pdfPageCount(buf) {
 }
 // The prompt tokens a PDF adds to each question, from the API's own count when it can give one
 async function pdfTokens(buf, pages) {
-  if (!process.env.ANTHROPIC_API_KEY) return (pages || Math.max(1, Math.ceil(buf.length / 100_000))) * PDF_PAGE_TOKENS;
-  try {
-    const r = await anthropic.messages.countTokens({ model: MODELS.haiku.id, messages: [{ role: 'user', content: [
-      { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buf.toString('base64') } },
-      { type: 'text', text: '?' }] }] }, { timeout: 30_000, maxRetries: 1 });
-    if (Number.isFinite(r?.input_tokens) && r.input_tokens > 0) return Math.ceil(r.input_tokens);
-  } catch (e) { console.warn('PDF token count failed, estimating from its pages:', e?.status || '', e?.message || e); }
   return (pages || Math.max(1, Math.ceil(buf.length / 100_000))) * PDF_PAGE_TOKENS;
 }
 const pdfBlock = p => ({
@@ -2127,7 +2094,7 @@ async function pdfTurn(pdfId, uid, u, convId, history, m) {
   const live = [...prior.values(), ...(cur ? [cur] : [])].filter(p => p.bytes);
   // PDFs already in the chat go with every follow-up, so turning PDFs off (or a noPdf restriction) has to stop those too
   if (u && !u.allowPdf && live.length) return { error: [400, 'PDFs aren’t turned on for your account, and this chat has a PDF in it. Start a new chat (+ at the top).'] };
-  if (m.openrouter && live.length) return { error: [400, `${m.label} can’t read PDFs. Pick ${OPENAI_KEY ? 'Claude or an OpenAI model' : 'Haiku or Sonnet'} for a chat with a PDF.`] };
+  if (m.openrouter && live.length) return { error: [400, `${m.label} can’t read PDFs. Pick Terra Light or Terra Medium for a chat with a PDF.`] };
   if (cur && (live.length > MAX_CHAT_PDFS || live.reduce((n, p) => n + p.size, 0) > MAX_CHAT_PDF_BYTES))
     return { error: [400, `A chat can hold ${MAX_CHAT_PDFS} PDFs, ${MB(MAX_CHAT_PDF_BYTES)} in all. Start a new chat (+ at the top) for this one.`] };
   return { cur, prior, n: live.length, tokens: live.reduce((n, p) => n + p.tokens, 0) };

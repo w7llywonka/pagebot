@@ -7,7 +7,6 @@ const root = new URL('../', import.meta.url), source = createCatCompanion.toStri
 const compact = (await minify('var Cat=' + source, { compress: true, mangle: true, format: { comments: false } })).code.replace(/^var Cat=/, '').replace(/;$/, '');
 for (const [path, text, kind] of [
   ['bookmarklet.js', 'P.catMake=' + compact + ';', 'CAT COMPANION'],
-  ['public/widget.html', source, 'CAT COMPANION'],
   ['public/widget.html', createAsciiScene.toString(), 'ASCII SCENE'],
 ]) {
   const file = new URL(path, root), before = await readFile(file, 'utf8');

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { before, after, test } from 'node:test';
 import { fulfillAsset } from './helpers/assets.mjs';
 import { createAsciiScene } from '../lib/ascii-scene.js';
+import { configuredModels } from '../lib/models.js';
 
 const require = createRequire(import.meta.url);
 let chromium; try { ({ chromium } = require('playwright')); } catch {}
@@ -15,10 +16,10 @@ let browser;
 before(async () => { if (chromium) browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] }); });
 after(async () => { await browser?.close(); });
 
-async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced = false, dpr = 1, bookmark = 18 } = {}) {
+async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced = false, dpr = 1, bookmark = 18, terra = false } = {}) {
   const context = await browser.newContext({ viewport: { width: Math.max(1000, width + 80), height: 900 }, deviceScaleFactor: dpr, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   context.setDefaultTimeout(6000);
-  const state = { errors: [], acts: [], requests: [], prefs: { theme, model: 'haiku', web: false, actions: true } };
+  const state = { errors: [], acts: [], requests: [], prefs: { theme, model: terra ? 'terra_light' : 'haiku', web: false, actions: true } };
   t.after(async () => { await context.close(); assert.deepEqual(state.errors, []); });
   await context.addInitScript(items => {
     if (location.hostname === 'pagebot.example.test' && !localStorage.getItem('test-seeded')) {
@@ -28,6 +29,7 @@ async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced =
     const real = window.fetch;
     window.fetch = (url, options) => {
       if (String(url) !== '/api/chat') return real(url, options);
+      window.__chatBody=JSON.parse(options.body);
       const enc = new TextEncoder();
       return Promise.resolve(new Response(new ReadableStream({ start(controller) {
         window.__push = value => controller.enqueue(enc.encode(JSON.stringify(value) + '\n'));
@@ -43,7 +45,7 @@ async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced =
     if (url.pathname.startsWith('/assets/')) return fulfillAsset(route);
     if (url.pathname === '/widget') return route.fulfill({ contentType: 'text/html', body: widget });
     state.requests.push(url.pathname);
-    if (url.pathname === '/api/boot') return json({ version: 18, authed: true, who: 'user', theme: state.prefs.theme, lockMinutes: 0, user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true }, prefs: state.prefs, models: [{ key: 'haiku', label: 'Haiku' }], limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 } });
+    if (url.pathname === '/api/boot') return json({ version: 22, authed: true, who: 'user', theme: state.prefs.theme, lockMinutes: 0, user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true }, prefs: state.prefs, models: terra ? Object.entries(configuredModels()).map(([key,m])=>({key,label:m.label})) : [{ key: 'haiku', label: 'Haiku' }], limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 } });
     if (url.pathname === '/api/prefs') { Object.assign(state.prefs, req.postDataJSON()); return json({ prefs: state.prefs, limits: { maxTokens: 2048 } }); }
     if (url.pathname === '/api/chat/act') { state.acts.push(req.postDataJSON()); return json({ ok: true }); }
     if (url.pathname === '/api/site-memory') return json({ memories: [] });
@@ -124,7 +126,7 @@ for (const width of [300, 390, 720]) browserTest(`phone appearance fits ${width}
     assert.ok(actual.headerOverflow <= 1, JSON.stringify(actual)); assert.deepEqual(actual.small, []);
   }
   for (const key of ['header', 'button', 'settings', 'card']) assert.notEqual(colors[0][key], colors[1][key], key + ' follows theme');
-  assert.deepEqual(await f.frame.locator('.sw .nm').allTextContents(), ['Clear', 'Winter', 'Galaxy', 'Cat']);
+  assert.deepEqual(await f.frame.locator('.sw .nm').allTextContents(), ['Clear', 'Winter', 'Galaxy']);
 });
 
 browserTest('wallpaper, font, size, accent and surface preferences survive a fresh frame', async t => {
@@ -238,35 +240,6 @@ browserTest('floating conversations visibly retain the wallpaper while message a
   assert.ok(visible>.15,'the wallpaper visibly changes the gap pixels: '+visible);
 });
 
-browserTest('fine ASCII reacts to the pointer and clicks, settles while idle, and pauses when minimized', async t => {
-  const f = await fixture(t, {theme:'cat',store:{[KEY]:JSON.stringify({wallpaper:'winter',catVisible:false})}});
-  await f.frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.ready === 'true');
-  const hash = () => f.frame.locator('#asciiWall').evaluate(c => { const p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let sum=0;for(let i=0;i<p.length;i++)sum=(sum+p[i])>>>0;return sum; });
-  const before = await hash();
-  await f.frame.evaluate(() => document.dispatchEvent(new PointerEvent('pointermove', { clientX: 90, clientY: 140, bubbles: true })));
-  await f.frame.locator('#asciiWall[data-reacting=true]').waitFor();
-  assert.notEqual(await hash(), before, 'actual character pixels move');
-  await f.frame.locator('#asciiWall[data-reacting=false]').waitFor();
-  const frames = await f.frame.locator('#asciiWall').getAttribute('data-frames'); await f.frame.waitForTimeout(150);
-  assert.equal(await f.frame.locator('#asciiWall').getAttribute('data-frames'), frames, 'no idle redraw loop');
-  await f.frame.evaluate(() => document.dispatchEvent(new MouseEvent('click', {clientX:120,clientY:150,bubbles:true})));
-  await f.frame.locator('#asciiWall[data-reacting=true]').waitFor();
-  await f.frame.locator('#minBtn').click();
-  assert.equal(await f.frame.locator('#wallpaper').isVisible(), false);
-  assert.equal(await f.frame.locator('#asciiWall').getAttribute('data-reacting'), 'false');
-  await f.frame.locator('#pet').click();
-  assert.equal(await f.frame.locator('#asciiWall').isVisible(), true);
-});
-
-browserTest('ASCII preferences follow other open panels and a plain background clears the art', async t => {
-  const f = await fixture(t, { reduced: true });
-  const second = await f.context.newPage(), frame = await f.mount(second);
-  await f.settings(); await f.frame.locator('#wallpaperPreset').selectOption('nebula');
-  await frame.waitForFunction(() => document.documentElement.dataset.wallpaper === 'nebula' && document.querySelector('#asciiWall').dataset.art === 'nebula' && document.querySelector('#asciiWall').dataset.ready === 'true');
-  assert.equal((await f.saved(frame)).wallpaper, 'nebula');
-  await f.frame.locator('#wallpaperPreset').selectOption('none');
-  await frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.art === 'none');
-});
 
 browserTest('unrecoverable legacy uploads fall back to the reference scene without losing other preferences', async t => {
   const old = {wallpaper: 'custom', art: {cols: 16, lines: ['################']}, font: 'serif', size: 18, cursor: false};
@@ -287,82 +260,23 @@ browserTest('Clear keeps its transparent background while the picker previews th
   });
 });
 
-browserTest('Cat follows and looks at the cursor on the actual page, then reacts without intercepting controls', async t => {
-  const f = await fixture(t, { theme: 'cat' });
-  await f.page.mouse.move(70, 130);
-  await f.page.locator('#__pagebot_cat').waitFor({ state: 'visible' });
-  assert.equal(await f.page.locator('#__pagebot_cat').getAttribute('data-portrait'), 'true');
-  assert.equal(await f.page.locator('#__pagebot_cat').getAttribute('data-render'), 'ascii');
-  assert.ok(+(await f.page.locator('#__pagebot_cat').getAttribute('data-glyphs')) > 500);
-  await f.page.mouse.move(71, 131);
-  await f.page.waitForFunction(() => document.querySelector('#__pagebot_cat').getBoundingClientRect().x < 200);
-  const first = await f.page.locator('#__pagebot_cat').boundingBox();
-  await f.page.mouse.move(330, 250);
-  await f.page.waitForFunction(x => document.querySelector('#__pagebot_cat').getBoundingClientRect().x > x + 30, first.x);
-  const look = await f.page.locator('#__pagebot_cat').getAttribute('data-look');
-  await f.page.mouse.move(20, 30);
-  await f.page.waitForFunction(v => document.querySelector('#__pagebot_cat').dataset.look !== v, look);
-  assert.equal(await f.page.locator('#__pagebot_cat').evaluate(e => getComputedStyle(e).pointerEvents), 'none');
-  await f.page.locator('#go').click();
-  await f.page.locator('#__pagebot_cat[data-state=pounce]').waitFor();
-  assert.equal(await f.page.evaluate(() => window.clicks), 1, 'the real page button still receives the click');
-  await f.page.locator('#name').fill('Hello cat');
-  await f.page.locator('#__pagebot_cat[data-state=type]').waitFor();
-  await f.page.evaluate(() => document.dispatchEvent(new Event('scroll')));
-  await f.page.locator('#__pagebot_cat[data-state=scroll]').waitFor();
-  await f.frame.locator('#q').click();
-  await f.frame.locator('#catCompanion').waitFor({ state: 'visible' });
-  await f.page.locator('#__pagebot_cat').waitFor({ state: 'hidden' });
-});
 
-browserTest('Cat motion controls persist, reduced motion stays put, and switching themes removes its listeners and overlay', async t => {
-  const f = await fixture(t, { theme: 'cat', reduced: true });
-  await f.page.mouse.move(130, 160); await f.page.locator('#__pagebot_cat').waitFor({ state: 'visible' });
-  const at = await f.page.locator('#__pagebot_cat').evaluate(e => e.style.transform);
-  await f.page.mouse.move(380, 340); await f.page.waitForTimeout(100);
-  assert.equal(await f.page.locator('#__pagebot_cat').evaluate(e => e.style.transform), at);
-  const frames = await f.page.locator('#__pagebot_cat').getAttribute('data-frames');
-  await f.page.waitForTimeout(200);
-  assert.equal(await f.page.locator('#__pagebot_cat').getAttribute('data-frames'), frames, 'no idle animation loop in reduced motion');
-  await f.settings(); await f.frame.locator('#catFollow').click(); await f.frame.locator('#catReact').click(); await f.frame.locator('#catSize').selectOption('0.85');
-  const saved = await f.saved(); assert.equal(saved.catFollow, false); assert.equal(saved.catReact, false); assert.equal(saved.catSize, .85);
-  await f.frame.locator('.sw[data-t=winter]').click();
-  await f.page.locator('#__pagebot_cat').waitFor({ state: 'detached' }); assert.equal(await f.frame.locator('#catCompanion').count(), 0);
-  await f.frame.locator('.sw[data-t=cat]').click(); await f.frame.locator('#catVisible').click();
-  assert.equal(await f.frame.locator('#catCompanion').count(), 0);
-  const frame = await f.mount(); assert.equal((await f.saved(frame)).catVisible, false);
-});
-
-browserTest('Cat is paused while the original minimized pet is active and after the bookmarklet closes', async t => {
-  const f = await fixture(t, { theme: 'cat' });
-  await f.frame.locator('#q').click(); await f.frame.locator('#catCompanion').waitFor({ state: 'visible' });
-  await f.frame.locator('#minBtn').click();
-  assert.equal(await f.frame.locator('#pet').isVisible(), true);
-  assert.equal(await f.frame.locator('#catCompanion').count(), 0);
-  await f.page.locator('#__pagebot_cat').waitFor({ state: 'detached' });
-  await f.frame.locator('#pet').click(); await f.frame.locator('#q').waitFor({ state: 'visible' });
-  await f.frame.locator('#closeBtn').click();
-  await f.page.locator('#__pagebot_cat').waitFor({ state: 'detached' });
-  assert.equal(await f.frame.locator('#catCompanion').count(), 0);
-});
-
-browserTest('ASCII detail, strength and pause controls persist; reduced motion and overlays stop effects', async t => {
-  const f = await fixture(t,{theme:'cat',store:{[KEY]:JSON.stringify({wallpaper:'winter',catVisible:false})}}); await f.settings();
+browserTest('ASCII detail and animation controls persist; reduced motion and overlays stop effects', async t => {
+  const f = await fixture(t,{theme:'galaxy'}); await f.settings();
   await f.frame.locator('#artDetail').selectOption('ultra');
-  await f.frame.locator('#artPower').evaluate(e => {e.value='80';e.dispatchEvent(new Event('input',{bubbles:true}));});
-  await f.frame.locator('#artReactive').click();
+  await f.frame.locator('#artMotion').click();
   assert.equal(await f.frame.locator('#artPower').isDisabled(), true);
   const frame = await f.mount();
   await frame.waitForFunction(() => document.querySelector('#asciiWall').dataset.ready === 'true');
-  const a = await f.saved(frame); assert.equal(a.detail,'ultra');assert.equal(a.power,80);assert.equal(a.reactive,false);
+  const a = await f.saved(frame); assert.equal(a.detail,'ultra');assert.equal(a.ambient,false);
   const ultra = +(await frame.locator('#asciiWall').getAttribute('data-cols'));
   await frame.evaluate(() => document.dispatchEvent(new PointerEvent('pointermove',{clientX:100,clientY:160,bubbles:true})));
   await frame.waitForTimeout(80); assert.equal(await frame.locator('#asciiWall').getAttribute('data-reacting'),'false');
-  await f.settings(frame); await frame.locator('#artDetail').selectOption('standard'); await frame.locator('#artReactive').click();
+  await f.settings(frame); await frame.locator('#artDetail').selectOption('standard'); await frame.locator('#artMotion').click();
   await frame.locator('#shDone').click();
   await frame.waitForFunction(cols => +document.querySelector('#asciiWall').dataset.cols < cols, ultra);
   await frame.evaluate(() => document.dispatchEvent(new PointerEvent('pointermove',{clientX:100,clientY:160,bubbles:true})));
-  await frame.locator('#asciiWall[data-reacting=true]').waitFor();
+  await frame.locator('#asciiWall[data-motion=galaxy]').waitFor();
   await f.settings(frame); await frame.locator('#asciiWall[data-reacting=false]').waitFor({state:'attached'});
   const at = await frame.locator('#asciiWall').getAttribute('data-frames'); await frame.waitForTimeout(100);
   assert.equal(await frame.locator('#asciiWall').getAttribute('data-frames'),at);
@@ -405,7 +319,8 @@ browserTest('full-page view preserves floating size, persists, minimizes, and st
 
 browserTest('older bookmarks receive ASCII locally without the previous raster cat or an unavailable full-page control', async t => {
   const f = await fixture(t,{theme:'cat',bookmark:17}); await f.frame.locator('#q').click();
-  await f.frame.locator('#catCompanion[data-render=ascii]').waitFor({state:'visible'});
+  assert.equal(await f.frame.locator('html').getAttribute('data-theme'),'winter');
+  assert.equal(await f.frame.locator('#catCompanion').count(),0);
   assert.equal(await f.page.locator('#__pagebot_cat').count(),0);
   assert.equal(await f.frame.locator('#expandBtn').isVisible(),false);
   await f.settings();assert.equal(await f.frame.locator('#expandRow').isVisible(),false);
@@ -435,9 +350,9 @@ browserTest('Galaxy moves autonomously and pointer or programmatic click input c
 browserTest('Galaxy has a steady bright nucleus and star clusters that visibly orbit instead of sliding the image', async t => {
   const f=await motionFixture(t,'galaxy');
   const snapshot = () => f.page.evaluate(() => {
-    const c=__canvases[0], g=c.getContext('2d'), p=g.getImageData(174,200,72,60).data;
+    const c=__canvases[0], g=c.getContext('2d'), p=g.getImageData(174,153,72,60).data;
     let x=0,y=0,n=0;for(let i=0;i<p.length;i+=4)if(p[i]>225 && p[i+1]>225 && p[i+2]>225 && p[i+3]>100){const at=i/4;x+=at%72;y+=Math.floor(at/72);n++;}
-    return {nucleus:{x:x/n+174,y:y/n+200,pixels:n},stars:__glyphs[0].filter(s=>s.text==='+'),kind:c.dataset.galaxy,count:+c.dataset.orbits};
+    return {nucleus:{x:x/n+174,y:y/n+153,pixels:n},stars:__glyphs[0].filter(s=>s.text==='+'),kind:c.dataset.galaxy,count:+c.dataset.orbits};
   });
   const before=await snapshot();assert.equal(before.kind,'spiral');assert.ok(before.count>=32 && before.count<=96);assert.ok(before.nucleus.pixels>20);assert.ok(before.stars.length>=3);
   for(let i=0;i<50;i++)await f.tick(60);
@@ -447,6 +362,45 @@ browserTest('Galaxy has a steady bright nucleus and star clusters that visibly o
   await f.page.evaluate(() => {__prefs.ambient=false;__scenes[0].refresh();__tick(60);});
   const frozen=await f.hash();for(let i=0;i<5;i++)await f.tick(60);
   assert.equal(await f.hash(),frozen);assert.equal(await f.page.evaluate(() => __queue.size),0);
+});
+
+browserTest('Galaxy renders a dense complete disc with four wrapping arms and keeps orbiting clusters inside the canvas',async t=>{
+  const f=await motionFixture(t,'galaxy');
+  const result=await f.page.evaluate(()=>{
+    const c=__canvases[0],p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+    const radius=Math.min(c.width*.46,c.height*.55*.56),cx=c.width/2,cy=c.height*.55*.52,co=Math.cos(.42),si=Math.sin(.42);
+    let sum=0,c2=0,s2=0,c4=0,s4=0;const bins=Array(36).fill(0);
+    for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){
+      const dx=x-cx,dy=y-cy,u=(dx*co+dy*si)/radius,v=(-dx*si+dy*co)/(radius*.68),r=Math.hypot(u,v);if(r<.555||r>.605)continue;
+      const i=(y*c.width+x)*4,light=(p[i]+p[i+1]+p[i+2])*p[i+3]/255,angle=Math.atan2(v,u);
+      sum+=light;c2+=light*Math.cos(angle*2);s2+=light*Math.sin(angle*2);c4+=light*Math.cos(angle*4);s4+=light*Math.sin(angle*4);
+      bins[Math.min(35,Math.floor((angle+Math.PI)/(Math.PI*2)*36))]+=light;
+    }
+    return {two:Math.hypot(c2,s2)/sum,four:Math.hypot(c4,s4)/sum,coverage:bins.filter(n=>n>sum/36*.3).length,cols:+c.dataset.cols,inside:__glyphs[0].every(s=>s.x>=6&&s.y>=6&&s.x<c.width-6&&s.y<c.height-6)};
+  });
+  assert.ok(result.cols>=190,JSON.stringify(result));assert.ok(result.four>result.two*1.4 && result.four>.08,JSON.stringify(result));
+  assert.ok(result.coverage>=26,JSON.stringify(result));assert.equal(result.inside,true);
+});
+
+browserTest('retired Cat preferences cannot revive its theme or companion, while the minimized Cat pet remains usable',async t=>{
+  const f=await fixture(t,{theme:'cat',store:{pb_theme:'cat',pb_companion:'cat',[KEY]:JSON.stringify({wallpaper:'cat',catVisible:true,catSize:1.2,font:'serif'})}});
+  assert.equal(await f.frame.locator('html').getAttribute('data-theme'),'winter');
+  assert.equal(await f.frame.locator('#catCompanion').count(),0);assert.equal(await f.page.locator('#__pagebot_cat').count(),0);
+  await f.settings();assert.equal(await f.frame.locator('.sw[data-t=cat],#catThemeSec,#wallpaperPreset option[value=cat]').count(),0);
+  assert.equal(await f.frame.locator('#fontChoice').inputValue(),'serif');await f.frame.locator('#fontChoice').selectOption('humanist');
+  const saved=await f.saved();assert.equal(saved.wallpaper,'theme');for(const key of ['catVisible','catFollow','catReact','catSize'])assert.equal(key in saved,false);
+  assert.deepEqual(await f.frame.locator('#companionSeg button').allInnerTexts(),['Red panda','Cat','Fox','Frog']);
+  await f.frame.locator('#shDone').click();await f.frame.locator('#minBtn').click();await f.frame.locator('#pet').waitFor({state:'visible'});
+  assert.equal(await f.frame.evaluate(()=>localStorage.getItem('pb_companion')),'cat');await f.frame.locator('#pet').click();await f.frame.locator('#q').waitFor({state:'visible'});
+});
+
+browserTest('Terra Light and Medium replace Claude in the picker, persist and send the selected preset',async t=>{
+  const f=await fixture(t,{terra:true});await f.frame.locator('#modelBtn').click();
+  assert.deepEqual(await f.frame.locator('#modelMenu .mt').evaluateAll(nodes=>nodes.map(e=>e.childNodes[0].textContent)),['Light','Medium']);
+  await f.frame.getByRole('menuitemradio',{name:/Medium/}).click();assert.equal(f.state.prefs.model,'terra_medium');
+  const frame=await f.mount();assert.equal(await frame.locator('#modelName').innerText(),'Medium');
+  await frame.locator('#q').fill('Use the selected preset');await frame.locator('#sendBtn').click();await frame.waitForFunction(()=>!!window.__push);
+  assert.equal(await frame.evaluate(()=>__chatBody.model),'terra_medium');
 });
 
 browserTest('Galaxy preserves an uploaded picture composition rather than replacing it with the spiral', async t => {

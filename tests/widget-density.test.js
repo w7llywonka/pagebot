@@ -18,7 +18,7 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 const ORIGIN = 'https://pagebot.example.test';
-const THEMES = ['clear', 'winter', 'galaxy', 'cat'];
+const THEMES = ['clear', 'winter', 'galaxy'];
 const CONCRETE = THEMES.filter(t => t !== 'auto'); // Auto is Ember or Paper, whichever the device prefers; it has no look of its own
 const done = { t: 'done', conversationId: 42, model: 'haiku', usage: { in: 50, out: 20 }, stop: 'end_turn' };
 const ANSWER = '## The two plans\n\nHere is how they compare:\n\n| Plan | Price | Seats |\n|---|---:|---:|\n| Starter | $5 | 1 |\n| Team | $20 | 10 |\n\nWhat you get:\n\n- Fast answers on any page\n- A **shared** history\n- Works with `Haiku` and Sonnet\n\n```js\nconst plan = pick(\'team\');\nconsole.log(plan.price, "a long line to make the block scroll sideways instead of wrapping");\n```\n\n> A quote, for good measure.\n\nIf you want the Team plan, say so.';
@@ -259,7 +259,7 @@ browserTest('nothing overflows sideways at 300px and 420px in Compact: the chat,
   }
 });
 
-browserTest('all four themes in Compact: nothing overflows or is cut off at 300px and 720px, and the message box stays inside the panel', async t => {
+browserTest('all available themes in Compact: nothing overflows or is cut off at 300px and 720px, and the message box stays inside the panel', async t => {
   for (const width of [300, 720]) {
     const f = await fixture(t, { width, density: 'compact' });
     await f.ask();

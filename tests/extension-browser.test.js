@@ -166,29 +166,13 @@ browserTest('packaged panel and extension widget use page context and screenshot
   assert.match(await f.panel.locator('#notice').innerText(), /active tab changed/);
 });
 
-browserTest('Cat themes the packaged extension header and provides the same reference-art companion', async t => {
-  const f = await fixture(t, { theme: 'cat' });
-  await f.frame.locator('#q').click();
-  await f.frame.locator('#catCompanion').waitFor({ state: 'visible' });
-  assert.equal(await f.frame.evaluate(() => document.documentElement.dataset.theme), 'cat');
-  assert.equal(await f.panel.evaluate(() => document.documentElement.dataset.theme), 'cat');
-  assert.equal(await f.panel.locator('header').evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(250, 248, 245)');
-  assert.equal(await f.frame.locator('#catCompanion').evaluate(e => getComputedStyle(e).pointerEvents), 'none');
-  await f.frame.evaluate(() => document.dispatchEvent(new Event('pointerleave')));
-  await f.page.locator('#__pagebot_cat[data-portrait=true]').waitFor({state: 'visible'});
-  assert.equal(await f.page.locator('#__pagebot_cat').getAttribute('data-render'),'ascii');
-  const uploads = () => f.state.calls.filter(c => c.type === 'tool' && c.payload?.name === 'cat' && c.payload.input?.art);
-  assert.equal(uploads().length, 1);
-  assert.equal(uploads()[0].payload.input.art.pixels.length, 49152);
-  assert.ok(JSON.stringify(uploads()[0].payload).length < 60000, 'the artwork respects the real broker size limit');
-  assert.equal(await f.page.locator('#__pagebot_cat').evaluate(c => c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i) => i % 4 === 3 && v > 0)), true, 'the portrait paints despite the host CSP forbidding images');
-  // A navigation loses the page helper's bitmap; the next exchange restores it once.
-  await f.page.evaluate(() => globalThis.__pagebotExtensionTools.tool('cat', {on:false}));
-  await f.frame.evaluate(() => document.dispatchEvent(new Event('pointerenter')));
-  await f.frame.waitForFunction(() => document.querySelector('#catCompanion').dataset.visible === 'true');
-  await f.frame.evaluate(() => document.dispatchEvent(new Event('pointerleave')));
-  await f.page.locator('#__pagebot_cat[data-portrait=true]').waitFor({state: 'visible'});
-  assert.equal(uploads().length, 2);
+browserTest('retired Cat preferences fall back to Winter in the packaged extension without a roaming cat', async t => {
+  const f = await fixture(t, {theme:'cat'});
+  assert.equal(await f.frame.locator('html').getAttribute('data-theme'),'winter');
+  assert.equal(await f.panel.locator('html').getAttribute('data-theme'),'winter');
+  assert.equal(await f.frame.locator('#catCompanion').count(),0);
+  assert.equal(await f.page.locator('#__pagebot_cat').count(),0);
+  assert.ok(!f.state.calls.some(c=>c.payload?.name==='cat' && c.payload.input?.on));
 });
 
 browserTest('extension widget keeps field approvals and protected-field refusal before page edits', async t => {
