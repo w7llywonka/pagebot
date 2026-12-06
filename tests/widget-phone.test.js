@@ -11,6 +11,7 @@ let chromium; try { ({ chromium } = require('playwright')); } catch {}
 const browserTest = chromium ? test : test.skip;
 const widget = await readFile(new URL('../public/widget.html', import.meta.url), 'utf8');
 const source = await readFile(new URL('../bookmarklet.js', import.meta.url), 'utf8');
+const galaxyReference = 'data:image/jpeg;base64,' + (await readFile(new URL('../public/assets/wallpapers/ngc2775.jpg', import.meta.url))).toString('base64');
 const ORIGIN = 'https://pagebot.example.test', KEY = 'pb_appearance_v1';
 let browser;
 before(async () => { if (chromium) browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] }); });
@@ -82,7 +83,7 @@ async function motionFixture(t, theme, {copies=1, reactive=true, ambient=true, q
   const context = await browser.newContext({viewport:{width:440,height:800}}); t.after(() => context.close());
   const page = await context.newPage(); page.on('pageerror', e => { throw e; });
   await page.setContent('<!doctype html><html style="--bg:' + (theme === 'galaxy' ? '#15131e' : '#e8eff2') + '"><body style="margin:0"></body></html>');
-  await page.evaluate(({factory,theme,copies,reactive,ambient,quiet}) => {
+  await page.evaluate(({factory,theme,copies,reactive,ambient,quiet,reference}) => {
     window.__time = 1000; window.__queue = new Map(); let id = 0;
     window.requestAnimationFrame = cb => {const key=++id;__queue.set(key,cb);return key;};
     window.cancelAnimationFrame = key => __queue.delete(key);
@@ -91,7 +92,7 @@ async function motionFixture(t, theme, {copies=1, reactive=true, ambient=true, q
     window.Image = function(...args) { const image=new RealImage(...args), decode=image.decode.bind(image);image.decode=async () => {await decode();__decoded++;};return image; };
     const image=document.createElement('canvas');image.width=120;image.height=180;
     const g=image.getContext('2d'), gradient=g.createLinearGradient(0,0,120,180);gradient.addColorStop(0,'#0d102b');gradient.addColorStop(.5,'#7f4fa6');gradient.addColorStop(1,'#bdd4e6');g.fillStyle=gradient;g.fillRect(0,0,120,180);g.fillStyle='#efe9ff';for(let i=0;i<24;i++)g.fillRect(i*19%120,i*31%180,2,2);
-    const src=image.toDataURL(), make=(0,eval)('(' + factory + ')');
+    const src=reference || image.toDataURL(), make=(0,eval)('(' + factory + ')');
     window.__prefs={theme,kind:theme,src,detail:'fine',reactive,power:55,ambient};window.__quiet=quiet;window.__paused=false;window.__scenes=[];window.__canvases=[];window.__draws=[];window.__glyphs=[];
     for(let i=0;i<copies;i++) {
       const c=document.createElement('canvas');c.style.cssText='display:block;width:420px;height:640px';document.body.append(c);__canvases.push(c);__draws.push([]);__glyphs.push([]);
@@ -101,7 +102,7 @@ async function motionFixture(t, theme, {copies=1, reactive=true, ambient=true, q
     }
     window.__tick = dt => {__time+=dt;__draws.forEach(a => a.length=0);__glyphs.forEach(a => a.length=0);const callbacks=[...__queue.values()];__queue.clear();callbacks.forEach(cb => cb(__time));};
     window.__hash = i => {const c=__canvases[i],pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let h=2166136261;for(let n=0;n<pixels.length;n++)h=Math.imul(h^pixels[n],16777619);return h>>>0;};
-  },{factory:createAsciiScene.toString(),theme,copies,reactive,ambient,quiet});
+  },{factory:createAsciiScene.toString(),theme,copies,reactive,ambient,quiet,reference:theme === 'galaxy' ? galaxyReference : null});
   await page.waitForFunction(n => __decoded === n,copies,{polling:10});
   await page.evaluate(() => __tick(60));
   await page.waitForFunction(() => __canvases.every(c => c.dataset.ready === 'true'),null,{polling:10});
@@ -263,6 +264,11 @@ browserTest('Clear keeps its transparent background while the picker previews th
 
 browserTest('ASCII detail and animation controls persist; reduced motion and overlays stop effects', async t => {
   const f = await fixture(t,{theme:'galaxy'}); await f.settings();
+  assert.equal(await f.frame.locator('#galaxyCredit').isVisible(),true);
+  assert.equal(await f.frame.locator('#galaxyCredit a').first().getAttribute('href'),'https://esahubble.org/images/potw2026a/');
+  await f.frame.locator('#wallpaperPreset').selectOption('nebula');
+  assert.equal(await f.frame.locator('#galaxyCredit').isVisible(),false);
+  await f.frame.locator('#wallpaperPreset').selectOption('theme');
   await f.frame.locator('#artDetail').selectOption('ultra');
   await f.frame.locator('#artMotion').click();
   assert.equal(await f.frame.locator('#artPower').isDisabled(), true);
@@ -400,10 +406,10 @@ browserTest('Galaxy has a steady bright nucleus and star clusters that visibly o
   const f=await motionFixture(t,'galaxy');
   const snapshot = () => f.page.evaluate(() => {
     const c=__canvases[0], g=c.getContext('2d'), p=g.getImageData(174,153,72,60).data;
-    let x=0,y=0,n=0;for(let i=0;i<p.length;i+=4)if(p[i]>225 && p[i+1]>225 && p[i+2]>225 && p[i+3]>100){const at=i/4;x+=at%72;y+=Math.floor(at/72);n++;}
+    let x=0,y=0,n=0;for(let i=0;i<p.length;i+=4)if(p[i]>248 && p[i+1]>240 && p[i+2]>210 && p[i+3]>155){const at=i/4;x+=at%72;y+=Math.floor(at/72);n++;}
     return {nucleus:{x:x/n+174,y:y/n+153,pixels:n},stars:__glyphs[0].filter(s=>s.text==='+'),kind:c.dataset.galaxy,count:+c.dataset.orbits};
   });
-  const before=await snapshot();assert.equal(before.kind,'spiral');assert.ok(before.count>=32 && before.count<=96);assert.ok(before.nucleus.pixels>20);assert.ok(before.stars.length>=3);
+  const before=await snapshot();assert.equal(before.kind,'disc');assert.ok(before.count>=32 && before.count<=96);assert.ok(before.nucleus.pixels>20,JSON.stringify(before.nucleus));assert.ok(before.stars.length>=3);
   for(let i=0;i<50;i++)await f.tick(60);
   const after=await snapshot();assert.equal(after.stars.length,before.stars.length);
   assert.ok(Math.hypot(after.stars[0].x-before.stars[0].x,after.stars[0].y-before.stars[0].y)>20,'the arm cluster travels visibly around the nucleus');
@@ -413,22 +419,28 @@ browserTest('Galaxy has a steady bright nucleus and star clusters that visibly o
   assert.equal(await f.hash(),frozen);assert.equal(await f.page.evaluate(() => __queue.size),0);
 });
 
-browserTest('Galaxy renders a dense complete disc with four wrapping arms and keeps orbiting clusters inside the canvas',async t=>{
+browserTest('Galaxy keeps a full disk without four evenly spaced arms through its rotation',async t=>{
   const f=await motionFixture(t,'galaxy');
-  const result=await f.page.evaluate(()=>{
+  const inspect=()=>f.page.evaluate(()=>{
     const c=__canvases[0],p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
-    const radius=Math.min(c.width*.46,c.height*.55*.56),cx=c.width/2,cy=c.height*.55*.52,co=Math.cos(.42),si=Math.sin(.42);
-    let sum=0,c2=0,s2=0,c4=0,s4=0;const bins=Array(36).fill(0);
+    const radius=Math.min(c.width*.455,c.height*.55*.60),cx=c.width/2,cy=c.height*.55*.52,co=Math.cos(.42),si=Math.sin(.42);
+    const rings=[.47,.55,.64].map(inner=>({inner,sum:0,c4:0,s4:0,bins:Array(36).fill(0)}));
     for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){
-      const dx=x-cx,dy=y-cy,u=(dx*co+dy*si)/radius,v=(-dx*si+dy*co)/(radius*.68),r=Math.hypot(u,v);if(r<.555||r>.605)continue;
+      const dx=x-cx,dy=y-cy,u=(dx*co+dy*si)/radius,v=(-dx*si+dy*co)/(radius*.61),r=Math.hypot(u,v);
+      const ring=rings.find(b=>r>=b.inner&&r<b.inner+.065);if(!ring)continue;
       const i=(y*c.width+x)*4,light=(p[i]+p[i+1]+p[i+2])*p[i+3]/255,angle=Math.atan2(v,u);
-      sum+=light;c2+=light*Math.cos(angle*2);s2+=light*Math.sin(angle*2);c4+=light*Math.cos(angle*4);s4+=light*Math.sin(angle*4);
-      bins[Math.min(35,Math.floor((angle+Math.PI)/(Math.PI*2)*36))]+=light;
+      ring.sum+=light;ring.c4+=light*Math.cos(angle*4);ring.s4+=light*Math.sin(angle*4);
+      ring.bins[Math.min(35,Math.floor((angle+Math.PI)/(Math.PI*2)*36))]+=light;
     }
-    return {two:Math.hypot(c2,s2)/sum,four:Math.hypot(c4,s4)/sum,coverage:bins.filter(n=>n>sum/36*.3).length,cols:+c.dataset.cols,inside:__glyphs[0].every(s=>s.x>=6&&s.y>=6&&s.x<c.width-6&&s.y<c.height-6)};
+    return {rings:rings.map(({c4,s4,sum,bins})=>({four:Math.hypot(c4,s4)/sum,coverage:bins.filter(n=>n>sum/36*.3).length})),cols:+c.dataset.cols,inside:__glyphs[0].every(s=>s.x>=6&&s.y>=6&&s.x<c.width-6&&s.y<c.height-6)};
   });
-  assert.ok(result.cols>=190,JSON.stringify(result));assert.ok(result.four>result.two*1.4 && result.four>.08,JSON.stringify(result));
-  assert.ok(result.coverage>=26,JSON.stringify(result));assert.equal(result.inside,true);
+  for(let phase=0;phase<3;phase++) {
+    const result=await inspect();
+    assert.ok(result.cols>=190,JSON.stringify(result));
+    for(const ring of result.rings)assert.ok(ring.four<.18&&ring.coverage>=30,JSON.stringify(result));
+    assert.equal(result.inside,true);
+    if(phase<2)for(let frame=0;frame<45;frame++)await f.tick(60);
+  }
 });
 
 browserTest('retired Cat preferences cannot revive its theme or companion, while the minimized Cat pet remains usable',async t=>{

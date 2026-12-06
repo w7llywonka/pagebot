@@ -19,7 +19,7 @@ const PUB = path.join(__dirname, 'public');
 const PORT = process.env.PORT || 3000;
 // pagebot's version. It's written into the bookmark people drag from the homepage, so raise it by one to release an
 // update: panels opened from an older bookmark then send people to the homepage to drag the new one.
-const VERSION = 24; // 24: faithful dense Cat glyphs and brighter revolving Galaxy; 23: stationary portrait; 22: multi-arm Galaxy and Terra presets; 21: orbiting Galaxy; 20: action cursor removed; 18: full page; 13: minimized pets.
+const VERSION = 25; // 25: Galaxy uses the Hubble NGC 2775 disk; 24: denser Cat glyphs; 23: stationary portrait; 22: Terra presets; 21: orbiting Galaxy; 20: action cursor removed; 18: full page; 13: minimized pets.
 const MODELS = configuredModels(process.env);
 const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
 // An optional extra model runs on OpenRouter credits when its key is configured.

@@ -12,7 +12,7 @@ test('the actual Galaxy reference forms a visibly bright disc in a phone-sized p
     await page.route('**/*',route=>new URL(route.request().url()).pathname.startsWith('/assets/') ? fulfillAsset(route) : route.fulfill({contentType:'text/html',body:'<!doctype html><html style="--bg:#15131e;background:#15131e"><body style="margin:0"><canvas style="display:block;width:420px;height:780px"></canvas></body></html>'}));
     await page.goto('https://pagebot.example.test/scene');
     await page.evaluate(factory=>{
-      window.__scene=(0,eval)('('+factory+')')(document,{canvas:document.querySelector('canvas'),settings:()=>({theme:'galaxy',kind:'galaxy',detail:'fine',src:'/assets/wallpapers/galaxy.jpg',ambient:false}),quiet:()=>true});
+      window.__scene=(0,eval)('('+factory+')')(document,{canvas:document.querySelector('canvas'),settings:()=>({theme:'galaxy',kind:'galaxy',detail:'fine',src:'/assets/wallpapers/ngc2775.jpg',ambient:false}),quiet:()=>true});
     },createAsciiScene.toString());
     await page.waitForFunction(()=>document.querySelector('canvas').dataset.ready==='true');
     const actual=await page.locator('canvas').evaluate(c=>{
@@ -24,7 +24,7 @@ test('the actual Galaxy reference forms a visibly bright disc in a phone-sized p
       }
       return {bright,outer};
     });
-    // The former faint scene had only 4,389 bright pixels, largely in its core. Arms must read at normal phone size.
+    // The disk outside the nucleus must remain visible at normal phone size.
     assert.ok(actual.bright>10000,JSON.stringify(actual));
     assert.ok(actual.outer>6000,JSON.stringify(actual));
     assert.deepEqual(errors,[]);

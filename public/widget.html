@@ -1825,6 +1825,7 @@ body.expanded .grip{display:none}#expandBtn[aria-pressed=true]{background:var(--
           <section class="sec" id="wallpaperSec"><h3>ASCII artwork &amp; surfaces</h3>
             <div class="card appearance-fields">
               <div class="field"><label for="wallpaperPreset">ASCII scene</label><select id="wallpaperPreset"><option value="theme">Match the theme</option><option value="winter">Winter forest</option><option value="galaxy">Deep space</option><option value="nebula">Violet nebula</option><option value="portrait">Santa cat portrait</option><option value="none">Plain background</option><option value="custom" hidden>Your uploaded artwork</option></select><small>Your references become shaded characters. Clear keeps the page beneath the panel visible.</small>
+                <small id="galaxyCredit" hidden>ASCII adapted from <a href="https://esahubble.org/images/potw2026a/" target="_blank" rel="noopener noreferrer">Hubble’s NGC 2775 image</a>. ESA/Hubble &amp; NASA, J. Lee and the PHANGS-HST Team. Acknowledgment: Judy Schmidt (Geckzilla). <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</small>
                 <div class="appearance-inline"><button class="ghost" id="wallpaperUpload" type="button">Make ASCII from a picture</button><button class="ghost" id="wallpaperRemove" type="button" hidden>Remove upload</button></div><input id="wallpaperFile" type="file" accept="image/jpeg,image/png,image/webp" hidden><p class="fine" id="wallpaperStatus" role="status" aria-live="polite">Artwork is prepared and saved on this browser.</p></div>
               <div class="field"><label for="artDetail">Character detail</label><select id="artDetail"><option value="standard">Standard · clear characters</option><option value="fine">Fine · more shading</option><option value="ultra">Ultra · finest detail</option></select><small>Adapts to the panel size. Full page gives the scene more room.</small></div>
               <div class="field" id="artMotionField"><div class="appearance-inline"><label id="artMotionLbl">Scene animation</label><button class="tg" id="artMotion" type="button" role="switch" aria-checked="true" aria-labelledby="artMotionLbl"></button></div><small id="artMotionHelp">Pause or resume the theme animation. Reduced motion keeps it still.</small></div>
@@ -2285,7 +2286,7 @@ function syncClear(recheck) {
     root.dataset.page = r.light ? 'light' : 'dark'; applyAppearance();
   });
 }
-const WALLPAPERS = { winter: '/assets/wallpapers/winter.jpg', galaxy: '/assets/wallpapers/galaxy.jpg', nebula: '/assets/wallpapers/nebula.jpg', portrait: '/assets/wallpapers/santa-cat.jpg' };
+const WALLPAPERS = { winter: '/assets/wallpapers/winter.jpg', galaxy: '/assets/wallpapers/ngc2775.jpg', nebula: '/assets/wallpapers/nebula.jpg', portrait: '/assets/wallpapers/santa-cat.jpg' };
 const THEME_NOTE = { clear: 'The page beneath', winter: 'Snow, mist & slate', galaxy: 'Ink & muted violet', portrait: 'Blue stripes & a red hat' };
 for (const [key, name, bg, acc, user, text] of THEMES) {
   const b = el('button', 'sw', '<span class="pv"><i></i><u></u><b></b></span><span class="nm"></span><span class="ds"></span>');
@@ -2376,7 +2377,9 @@ function renderAppearance() {
   for (const [id, key] of [['wallpaperPreset', 'wallpaper'], ['wallpaperDim', 'dim'], ['wallpaperBlur', 'blur'], ['surfaceTransparency', 'transparency'], ['fontChoice', 'font'], ['textSize', 'size'], ['artDetail', 'detail'], ['artPower', 'power']]) $('#' + id).value = appearance[key];
   $('#wallpaperDimValue').value = appearance.dim + '%'; $('#wallpaperBlurValue').value = appearance.blur + ' / 20'; $('#surfaceTransparencyValue').value = appearance.transparency + '%';
   const theme = document.documentElement.dataset.theme, galaxy = theme === 'galaxy', winter = theme === 'winter';
-  const portrait = (appearance.wallpaper === 'theme' ? theme : appearance.wallpaper) === 'portrait';
+  const scene = appearance.wallpaper === 'theme' ? theme : appearance.wallpaper;
+  const portrait = scene === 'portrait';
+  $('#galaxyCredit').hidden = theme === 'clear' || scene !== 'galaxy';
   $('#portraitEyesField').hidden = $('#portraitBlinkField').hidden = !portrait;
   $('#artReactiveField').hidden = $('#artPowerField').hidden = portrait;
   $('#portraitEyes').setAttribute('aria-checked', String(appearance.eyes));
@@ -2389,7 +2392,7 @@ function renderAppearance() {
   $('#artMotionField').hidden = portrait || !winter && !galaxy;
   $('#artMotion').setAttribute('aria-checked', String(appearance.ambient));
   $('#artMotionLbl').textContent = winter ? 'Animate snowfall' : 'Animate galaxy';
-  $('#artMotionHelp').textContent = winter ? 'Little ASCII snowflakes drift down. Pause whenever you like; reduced motion keeps them still.' : 'Spiral arms and stars orbit a bright center. Pause whenever you like; reduced motion keeps them still.';
+  $('#artMotionHelp').textContent = winter ? 'Little ASCII snowflakes drift down. Pause whenever you like; reduced motion keeps them still.' : 'Star clouds and dust drift around the bright core. Turn off animation to hold the scene still.';
   $('#wallpaperRemove').hidden = !appearance.image;
   $('#wallpaperPreset option[value=custom]').hidden = !appearance.image;
   $('#accentColor').value = appearance.accent || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
@@ -2472,9 +2475,9 @@ function createAsciiScene(doc, options) {
     width = Math.round(canvas.clientWidth); height = Math.round(canvas.clientHeight);
     if (width < 1 || height < 1) return false;
     dpr = Math.min(win.devicePixelRatio || 1, 2, Math.sqrt(2000000 / (width * height)));
-    const spiral = s.theme === 'galaxy' && (s.kind === 'galaxy' || s.kind === 'nebula');
-    const cell = options.still ? spiral ? 1.8 : 2.7 : (spiral ? {standard:3.6, fine:2.1, ultra:1.5} : {standard:5, fine:3.6, ultra:2.8})[s.detail] || 3.6;
-    cw = Math.max(cell, width / 280); ch = cw * (spiral ? 1.55 : 1.9);
+    const galaxyDisc = s.theme === 'galaxy' && s.kind === 'galaxy';
+    const cell = options.still ? galaxyDisc ? 1.8 : 2.7 : (galaxyDisc ? {standard:3.6, fine:2.1, ultra:1.5} : {standard:5, fine:3.6, ultra:2.8})[s.detail] || 3.6;
+    cw = Math.max(cell, width / 280); ch = cw * (galaxyDisc ? 1.38 : 1.9);
     const css = win.getComputedStyle(doc.documentElement), dark = s.theme === 'galaxy';
     const bg = rgb(options.still ? s.theme === 'galaxy' ? '#15131e' : s.theme === 'cat' ? '#eeebe6' : '#e8eff2' : css.getPropertyValue('--bg').trim());
     const color = rgb(s.theme === 'galaxy' ? '#d7b5ef' : s.theme === 'cat' ? '#17384c' : '#1d4860');
@@ -2489,8 +2492,8 @@ function createAsciiScene(doc, options) {
     if (!bitmap) return true;
     const cols = Math.min(280, Math.ceil(width / cw)), rows = Math.ceil(height / ch);
     canvas.dataset.cols = String(cols); canvas.dataset.rows = String(rows);
-    if (s.theme === 'galaxy' && (s.kind === 'galaxy' || s.kind === 'nebula')) {
-      buildGalaxy(cols, rows); drawSpiral(ink, phase); return true;
+    if (galaxyDisc) {
+      buildGalaxy(cols, rows); return true;
     }
     const cat = s.kind === 'cat', boxH = cat && !options.still ? Math.min(height * .43, 360) : height;
     const scale = cat ? Math.min(width * .86 / bitmap.width, boxH / bitmap.height) : Math.max(width / bitmap.width, height / bitmap.height);
@@ -2517,19 +2520,26 @@ function createAsciiScene(doc, options) {
     return true;
   }
   function buildGalaxy(cols, rows) {
-    // Cache geometry and reference grain once. Only the arms' phase changes between frames.
+    // Project the photograph's irregular bands onto an inclined disk. Animate the samples in its plane.
     const artHeight = options.still || doc.body?.classList.contains('expanded') ? height : height * .55;
-    disc = {x:width * .5, y:artHeight * .52, radius:Math.min(width * .46, artHeight * .56), cos:Math.cos(.42), sin:Math.sin(.42), flatten:.68};
-    colors = ['#34384f','#55597d','#777faf','#9da9d9','#b7c9ee','#d2dcf4','#e9e8fc','#fff9ed'];
+    disc = {x:width * .5, y:artHeight * .52, radius:Math.min(width * .455, artHeight * .60), cos:Math.cos(.42), sin:Math.sin(.42), flatten:.61};
+    colors = ['#30354b','#515773','#747aaa','#969acc','#b3bbdf','#d1d9f1','#efe4d3','#fff7df'];
     if (photoBitmap !== bitmap) {
-      // A small polar lookup lets real reference-cloud detail rotate with the arms.
       photoBitmap = bitmap; photo = new Uint8Array(128 * 512);
       for (let ring = 0; ring < 128; ring++) {
-        const r = (ring + .5) / 128 * 1.12;
+        const r = (ring + .5) / 128 * 1.1;
         for (let a = 0; a < 512; a++) {
           const angle = a / 512 * Math.PI * 2;
-          const [lum, alpha] = pixel(bitmap.width * (.5 + Math.cos(angle) * r * .48), bitmap.height * (.5 + Math.sin(angle) * r * .48));
-          photo[ring * 512 + a] = Math.round((lum / 255) ** .58 * alpha * 255);
+          // The source nucleus is just below center. Align it before sampling to keep it in place.
+          const x = bitmap.width * (.5 + Math.cos(angle) * r * .47);
+          const y = bitmap.height * (.512 + Math.sin(angle) * r * .46);
+          const [lum, alpha] = pixel(x, y);
+          const offset = (bound(Math.round(y), 0, bitmap.height - 1) * bitmap.width + bound(Math.round(x), 0, bitmap.width - 1)) * 4;
+          const blue = Math.max(0, bitmap.pixels[offset+2] - bitmap.pixels[offset]) / 255;
+          // Local contrast brings out short dust lanes and knots at the scale of an ASCII character.
+          const nearby = (pixel(x-5,y)[0] + pixel(x+5,y)[0] + pixel(x,y-5)[0] + pixel(x,y+5)[0]) / 4;
+          const intensity = bound(Math.max(0, (lum - 13) / 242) ** .79 * 1.07 + blue * .55 + (lum-nearby) / 220, 0, 1);
+          photo[ring * 512 + a] = Math.round(intensity * alpha * 255);
         }
       }
     }
@@ -2538,13 +2548,13 @@ function createAsciiScene(doc, options) {
       for (let col = 0; col < cols; col++) {
         const dx = (col + .5) * cw + shift - disc.x, dy = (row + .5) * ch - disc.y;
         const u = (dx * disc.cos + dy * disc.sin) / disc.radius, v = (-dx * disc.sin + dy * disc.cos) / (disc.radius * disc.flatten);
-        const r = Math.hypot(u, v); if (r > 1.12) continue;
-        const edge = bound((1.12 - r) / .25, 0, 1), lum = pixel((col + .5) / cols * bitmap.width, (row + .5) / rows * bitmap.height)[0] / 255;
+        const r = Math.hypot(u, v); if (r > 1.1) continue;
+        const edge = bound((1.1 - r) / .34, 0, 1);
         const grain = Math.sin(col * 12.9898 + row * 78.233) * 43758.5453;
-        const bulge = Math.hypot(dx, dy) / disc.radius;
-        samples.push({col, r, ring:Math.min(127,Math.floor(r / 1.12 * 128)), angle:Math.atan2(v, u), twist:Math.log(r + .22) * 3.35, speed:.11 + .16 / (.5 + r), grain:.82 + lum * .22 + (grain - Math.floor(grain)) * .24,
-          core:1.5 * Math.exp(-bulge * bulge / .0018) + .52 * Math.exp(-bulge * bulge / .018) + .12 * Math.exp(-bulge * bulge / .04), halo:.3 * Math.exp(-r * 1.2) * edge,
-          arm:1.4 * Math.exp(-r * .62) * bound((r-.14)/.2,0,1) * edge});
+        samples.push({col, ring:Math.min(127,Math.floor(r / 1.1 * 128)) * 512,
+          angle:Math.atan2(v, u) / (Math.PI * 2), edge:edge * edge * (3 - 2 * edge),
+          grain:(grain - Math.floor(grain) - .5) * .07,
+          core:.18 * Math.exp(-r * r / .012), shear:Math.max(0, 1-r) ** 2});
       }
       if (samples.length) {
         const start = samples[0].col, length = samples[samples.length-1].col - start + 1;
@@ -2552,27 +2562,25 @@ function createAsciiScene(doc, options) {
       }
     }
     orbitStars = Array.from({length:options.still ? 20 : bound(Math.round(disc.radius / cw), 32, 96)}, (_, i) => {
-      const r = .18 + ((i * .61803398875 + .17) % 1) * .85;
-      return {r, angle:Math.log(r + .22) * 3.35 + i % 4 * Math.PI / 2 + Math.sin(i * 7.13) * .12, speed:.11 + .16 / (.5 + r), char:i % 11 === 0 ? '+' : i % 5 === 0 ? '*' : '.'};
+      const r = .30 + ((i * .61803398875 + .17) % 1) * .67;
+      return {r, angle:i * 2.399963 + Math.sin(i * 7.13) * .32, shear:(1-r) ** 2, char:i % 11 === 0 ? '+' : i % 5 === 0 ? '*' : '.'};
     });
     skyStars = Array.from({length:Math.min(180, Math.max(48, Math.round(width * height / 4500)))}, (_, i) => ({x:(i * 83.731 + i * i * 9.43) % width, y:(i * 53.777) % height}));
-    canvas.dataset.galaxy = 'spiral'; canvas.dataset.orbits = String(orbitStars.length);
+    canvas.dataset.galaxy = 'disc'; canvas.dataset.orbits = String(orbitStars.length);
   }
-  function drawSpiral(g, time) {
+  function drawDisc(g, time) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.textBaseline = 'top';
     g.font = '800 ' + (cw / .6) + 'px ' + mono;
-    // Bounded shear keeps the arms fluid without winding them into rings during long sessions.
-    const spin = time * .24, shear = Math.sin(time * .16) * 2.1, galaxyChars = ' .:+*xO#%@';
+    const spin = time * .19, shear = Math.sin(time * .20) * .36, galaxyChars = ' .,:+*x#%@';
     for (const row of galaxyRows) {
       row.lines.forEach(line => line.fill(' '));
       row.first.fill(65535); row.last.fill(-1);
       for (const c of row.samples) {
-        const angle = c.angle - spin - shear * (c.speed - .2), turn = angle - c.twist + Math.sin(angle * 3 + c.r * 14) * .09;
-        const arms = (.5 + Math.cos(turn * 4) * .5) ** 2.1 + (.5 + Math.cos(turn * 4 - 1.4) * .5) ** 9 * .19;
-        const cloud = .76 + Math.sin(angle * 13 - c.r * 37) * .18 + Math.sin(angle * 31 + c.r * 62) * .14;
-        const dust = 1 - (.5 + Math.cos(turn * 4 + .65 + Math.sin(angle * 9) * .16) * .5) ** 16 * .65;
-        const turns = angle / (Math.PI * 2), texture = photo[(c.ring << 9) + Math.floor((turns - Math.floor(turns)) * 512)] / 255;
-        const value = bound(c.core + c.halo + c.arm * (arms * c.grain * cloud * dust * (.36 + texture * 1.45) + texture * .23), 0, 1), level = Math.min(galaxyChars.length - 1, Math.floor(value * galaxyChars.length));
+        const turns = c.angle - (spin + shear * c.shear) / (Math.PI * 2);
+        const sample = (turns - Math.floor(turns)) * 512, a = Math.floor(sample), blend = sample - a;
+        const texture = (photo[c.ring + a] * (1-blend) + photo[c.ring + ((a+1) & 511)] * blend) / 255;
+        const value = bound((texture + c.core + c.grain) * c.edge, 0, 1);
+        const level = Math.min(galaxyChars.length - 1, Math.floor(value * galaxyChars.length));
         if (level) {
           const tone = Math.min(7, Math.floor(value * 8)), col = c.col - row.start;
           row.lines[tone][col] = galaxyChars[level];
@@ -2588,11 +2596,11 @@ function createAsciiScene(doc, options) {
         if (b >= a) g.fillText(row.lines[tone].slice(a,b+1).join(''), row.x + a * cw, row.y);
       }
     }
-    // Upright star glyphs follow the same differential rotation as their spiral arm.
+    // Upright star glyphs follow the same motion as the disk texture.
     g.font = (options.still ? '5px ' : '10px ') + mono;
     for (let i = 0; i < orbitStars.length; i++) {
-      const s = orbitStars[i], angle = s.angle + spin + shear * (s.speed - .2), u = Math.cos(angle) * s.r * disc.radius, v = Math.sin(angle) * s.r * disc.radius * disc.flatten;
-      g.globalAlpha = .65 + Math.sin(time * .65 + i * 2.3) * .2; g.fillStyle = i % 4 === 0 ? '#bfdaff' : colors[6];
+      const s = orbitStars[i], angle = s.angle + spin + shear * s.shear, u = Math.cos(angle) * s.r * disc.radius, v = Math.sin(angle) * s.r * disc.radius * disc.flatten;
+      g.globalAlpha = .48 + Math.sin(time * .65 + i * 2.3) * .14; g.fillStyle = i % 5 === 0 ? '#bfdaff' : colors[5];
       g.fillText(s.char, disc.x + u * disc.cos - v * disc.sin, disc.y + u * disc.sin + v * disc.cos);
     }
     g.font = (options.still ? '5px ' : '8px ') + mono; g.fillStyle = colors[3];
@@ -2600,7 +2608,6 @@ function createAsciiScene(doc, options) {
     g.globalAlpha = 1;
   }
   function galaxy() {
-    if (disc) { drawSpiral(ctx, phase); return; }
     // Uploaded and alternate artwork keeps its original composition and gentle drift.
     const dx = Math.sin(phase * .09) * 16, dy = Math.cos(phase * .07) * 10;
     ctx.drawImage(base, (dx - 24) * dpr, (dy - 24) * dpr, canvas.width + 48 * dpr, canvas.height + 48 * dpr);
@@ -2672,7 +2679,8 @@ function createAsciiScene(doc, options) {
     if (moving) phase += dt;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
     let reacting = false;
-    if (bitmap && s.theme === 'galaxy' && !options.still) { point = cursor = null; galaxy(); }
+    if (disc) { point = cursor = null; drawDisc(ctx, phase); }
+    else if (bitmap && s.theme === 'galaxy' && !options.still) { point = cursor = null; galaxy(); }
     else {
       ctx.drawImage(base, 0, 0);
       if (bitmap && s.theme === 'winter' && !options.still) reacting = snowfall(now, moving ? dt : 0, moving, s);
