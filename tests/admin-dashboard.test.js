@@ -120,13 +120,25 @@ browserTest('Live chats show plain-text progress and poll only while visible in 
   assert.equal(await card.getByRole('region', { name: 'Question' }).textContent(), question);
   assert.equal(await card.locator('img').count(), 0);
   assert.match(await card.innerText(), /Test reader.*GPT-6\.1 Terra Light/s);
+  const usage = card.locator('.live-usage');
+  assert.equal(await usage.innerText(), 'Usage pending');
+
+  chats = [{ ...chat, status: 'working', usage: { tokens: 0, usd: 0 } }];
+  await page.clock.fastForward(2100);
+  await card.getByText('Using tools', { exact: true }).waitFor();
+  assert.equal(await usage.innerText(), '0 tokens · $0.00 estimated cost');
+
+  chats = [{ ...chat, usage: { tokens: 1234, usd: 0.003 } }];
+  await page.clock.fastForward(2100);
+  await usage.filter({ hasText: '1,234 tokens · $0.003 estimated cost' }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
   const answer = card.getByRole('region', { name: 'Answer' });
   await answer.evaluate(el => { el.scrollTop = 25; el.dataset.test = 'same-element'; });
-  chats = [{ ...chat, status: 'complete', reply: draft + 'Finished.' }];
+  chats = [{ ...chat, status: 'complete', reply: draft + 'Finished.', usage: { tokens: 2456, usd: 0.02 } }];
   await page.clock.fastForward(2100);
   await card.getByText('Complete', { exact: true }).waitFor();
+  assert.equal(await usage.innerText(), '2,456 tokens · $0.02 estimated cost');
   assert.equal(await answer.textContent(), draft + 'Finished.');
   assert.deepEqual(await answer.evaluate(el => [el.scrollTop, el.dataset.test]), [25, 'same-element']);
 

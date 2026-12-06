@@ -102,6 +102,7 @@ before(async () => {
       }
       send({ type: 'response.output_item.done', output_index: index, item });
     }
+    if (spec.untilCompletion) await spec.untilCompletion;
     if (!spec.cut) send({ type: 'response.completed', response: { id: 'resp_' + calls.length, model: body.model, status: 'completed', output, usage:spec.usage || usage } });
     res.end();
   }).listen(0, '127.0.0.1'); await once(mock, 'listening');
@@ -501,7 +502,7 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     const { rows: [result] } = await db.query(`SELECT incomplete FROM messages WHERE conversation_id=$1 AND role='assistant'`, [conversationId]);
     assert.equal(result?.incomplete, true);
   });
-  await t.test('admin live chats show partial and final text while keeping attached context private', async () => {
+  await t.test('admin live chats show partial text and cumulative usage while keeping attached context private', async () => {
     const base = extendedOrigin, path = '/api/admin/live-chats';
     for (const token of [user, owner, null]) assert.equal((await api(path, { base, token })).status, 401);
 
@@ -522,10 +523,12 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     const question = 'Can you summarize the sample paragraph?';
     const partial = 'The paragraph describes ', reply = partial + 'the example workflow.';
     const start = calls.length;
-    let resume;
+    let finishFind, resume;
+    const untilCompletion = new Promise(resolve => { finishFind = resolve; });
     const until = new Promise(resolve => { resume = resolve; });
-    script = () => calls.length === start + 1 ? { output: [tool('find', { query: 'sample paragraph' })] }
-      : { output: [text(reply)], pauseAfterText: { length: partial.length, until } };
+    script = () => calls.length === start + 1 ? { output: [tool('find', { query: 'sample paragraph' })], untilCompletion }
+      : { output: [text(reply)], pauseAfterText: { length: partial.length, until },
+        usage: { input_tokens: 200, input_tokens_details: { cached_tokens: 80 }, output_tokens: 25 } };
 
     const liveChat = async () => {
       const response = await api(path, { base, token: null, admin: true });
@@ -540,6 +543,9 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
       base, token,
       onAct: async e => {
         assert.equal(e.name, 'find');
+        const working = await liveChat();
+        assert.equal(working.status, 'working');
+        assert.deepEqual(working.usage, { tokens: 115, usd: 0.000137 });
         const action = await api('/api/chat/act', { base, token, method: 'POST', body: {
           id: e.id, result: { text: toolText }, note: toolNote,
         } });
@@ -548,6 +554,17 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     });
     let active, result;
     try {
+      let thinking;
+      for (let i = 0; i < 100; i++) {
+        thinking = await liveChat();
+        if (thinking?.status === 'thinking' && calls.length > start) break;
+        await new Promise(resolve => setTimeout(resolve, 30));
+      }
+      assert.equal(thinking?.status, 'thinking');
+      assert.equal(calls.length, start + 1);
+      assert.equal(thinking.usage, undefined);
+      finishFind();
+
       for (let i = 0; i < 100; i++) {
         active = await liveChat();
         if (active?.status === 'replying' && active.reply === partial) break;
@@ -556,20 +573,26 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
       assert.equal(active?.status, 'replying');
       assert.equal(active.reply, partial);
       assert.equal(active.name, 'live-user');
+      assert.deepEqual(active.usage, { tokens: 115, usd: 0.000137 });
       assert.ok(active.id);
       assert.ok(new Date(active.updatedAt) >= new Date(active.startedAt));
     } finally {
+      finishFind();
       resume();
       result = await pending;
     }
 
     assert.ok(result.done, JSON.stringify(result));
+    assert.deepEqual(result.done.usage, {});
     const finished = await liveChat();
     assert.equal(finished.id, active.id);
     assert.equal(finished.model, result.done.model);
     assert.equal(finished.status, 'complete');
     assert.equal(finished.reply, reply);
-    assert.deepEqual(Object.keys(finished).sort(), ['id', 'model', 'name', 'question', 'reply', 'startedAt', 'status', 'updatedAt']);
+    assert.equal(finished.usage.tokens, 340);
+    assert.equal(Math.round(finished.usage.usd * 1e6), 386);
+    assert.deepEqual(Object.keys(finished.usage).sort(), ['tokens', 'usd']);
+    assert.deepEqual(Object.keys(finished).sort(), ['id', 'model', 'name', 'question', 'reply', 'startedAt', 'status', 'updatedAt', 'usage']);
     const input = JSON.stringify(calls[start + 1].body.input);
     for (const fixture of context) assert.ok(input.includes(fixture), fixture);
   });

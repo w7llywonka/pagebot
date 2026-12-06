@@ -751,6 +751,7 @@ const nf = new Intl.NumberFormat();
 const short = n => { n = +n || 0; return n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : 1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, '') + 'K' : String(Math.round(n)); };
 const money = (v, dp) => { v = +v || 0; return v > 0 && v < 0.01 && dp == null ? '<$0.01' : '$' + v.toFixed(dp ?? 2); };
 const cost = v => v > 0 && v < 0.01 ? '<1¢' : money(v);
+const liveCost = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 });
 const plural = (n, one, many = one + 's') => `${nf.format(n)} ${n === 1 ? one : many}`;
 const frac = (a, b) => b ? a / b : 0;
 const pctText = f => f >= 0.995 && f <= 1.005 ? '100%' : f > 0 && f < 0.01 ? '<1%' : Math.round(f * 100) + '%';
@@ -1062,7 +1063,7 @@ async function pollLiveChats() {
 }
 function liveCard() {
   const root = mk('article', 'card live-card'), header = mk('div', 'cardhead'), who = mk('div');
-  const name = mk('h3'), meta = mk('div', 'sub'), status = chip('', 'mute');
+  const name = mk('h3'), meta = mk('div', 'sub'), usage = mk('div', 'sub live-usage'), status = chip('', 'mute');
   status.setAttribute('role', 'status');
   const question = mk('p', 'live-text live-question'), answer = mk('div'), reply = mk('p', 'live-text live-reply');
   for (const [text, label] of [[question, 'Question'], [reply, 'Answer']]) {
@@ -1070,10 +1071,10 @@ function liveCard() {
     text.setAttribute('role', 'region');
     text.setAttribute('aria-label', label);
   }
-  who.append(name, meta); header.append(who, status);
+  who.append(name, meta, usage); header.append(who, status);
   answer.append(mk('h4', '', 'Answer'), reply);
   root.append(header, mk('h4', '', 'Question'), question, answer);
-  return { root, name, meta, status, question, answer, reply };
+  return { root, name, meta, usage, status, question, answer, reply };
 }
 function renderLiveChats(chats) {
   const list = $('#liveChats'), ids = new Set();
@@ -1086,8 +1087,12 @@ function renderLiveChats(chats) {
     const [label, color] = Object.hasOwn(liveStatuses, chat.status) ? liveStatuses[chat.status] : ['In progress', 'mute'];
     const startedAt = Date.parse(chat.startedAt), updatedAt = Date.parse(chat.updatedAt);
     const meta = [chat.model, Number.isFinite(startedAt) && `Started ${when(startedAt)}`].filter(Boolean).join(' · ');
+    const { tokens, usd } = chat.usage || {};
+    const usage = Number.isFinite(tokens) && Number.isFinite(usd)
+      ? `${plural(tokens, 'token')} · ${liveCost.format(usd)} estimated cost` : 'Usage pending';
     card.meta.title = Number.isFinite(updatedAt) ? `Updated ${fullFmt.format(updatedAt)}` : '';
-    for (const [field, text] of [[card.name, chat.name || 'Someone'], [card.meta, meta], [card.status, label], [card.question, chat.question || '(No written question)']]) {
+    for (const [field, text] of [[card.name, chat.name || 'Someone'], [card.meta, meta], [card.usage, usage],
+      [card.status, label], [card.question, chat.question || '(No written question)']]) {
       if (field.textContent !== text) field.textContent = text;
     }
     card.status.className = 'chip ' + color;

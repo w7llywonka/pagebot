@@ -1618,8 +1618,8 @@ app.post('/api/chat/act', limit(300, 'chat-act'), auth, trusted, actJson, (req, 
 
 // chat (streams NDJSON: {t:'id',conversationId} first | {t:'d',v:text} | {t:'s',q?} search started/query | {t:'act',...} page action,
 // {t:'note',v} a progress note between page actions and {t:'k'} keepalive (page actions) | {t:'done',...} | {t:'err',v,conversationId?})
-// The owner can follow the text shown in chat. These records are in memory and only accept the submitted
-// question, visible reply text, and general status. The request body and model/tool payloads stay in chat().
+// These in-memory records let the owner follow the submitted question, visible reply, status, and usage totals.
+// The request body and model/tool payloads stay in chat().
 const liveChats = new Map(), recentLiveChats = new Map();
 const LIVE_CHAT_KEEP = 30_000;
 const LIVE_CHAT_REPLY_MAX = 20_000;
@@ -1629,11 +1629,15 @@ const liveReply = text => text.length <= LIVE_CHAT_REPLY_MAX ? text : '…\n' + 
 app.get('/api/admin/live-chats', limit(300, 'admin-live-chats'), admin, (_req, res) => {
   const cutoff = Date.now() - LIVE_CHAT_KEEP;
   const chats = [...Array.from(liveChats.values()).reverse(), ...Array.from(recentLiveChats.values()).reverse().filter(entry => entry.updatedAt > cutoff)]
-    .map(entry => ({
-      id: entry.id, name: entry.name, model: entry.model, question: entry.question,
-      reply: liveReply(entry.reply), status: entry.status,
-      startedAt: new Date(entry.startedAt).toISOString(), updatedAt: new Date(entry.updatedAt).toISOString(),
-    }));
+    .map(entry => {
+      const tokens = entry.usage.in + entry.usage.out, { usd } = entry.usage;
+      return {
+        id: entry.id, name: entry.name, model: entry.model, question: entry.question,
+        reply: liveReply(entry.reply), status: entry.status,
+        startedAt: new Date(entry.startedAt).toISOString(), updatedAt: new Date(entry.updatedAt).toISOString(),
+        usage: tokens || usd ? { tokens, usd } : undefined,
+      };
+    });
   res.json({ chats });
 });
 
@@ -1855,7 +1859,7 @@ async function chat(req, res) {
   const now = Date.now();
   const live = ADMIN_TOKEN.length >= 16 ? {
     id: crypto.randomUUID(), name: u?.name || 'Owner', model: m.label, question,
-    reply: '', status: 'thinking', startedAt: now, updatedAt: now,
+    reply: '', status: 'thinking', startedAt: now, updatedAt: now, usage: tot,
   } : null;
   if (live) {
     res.locals.liveChat = live;
