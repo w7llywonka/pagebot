@@ -391,6 +391,225 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     assert.equal(calls.at(-1).body.tools[0].type, 'web_search');
     assert.equal(calls.at(-1).body.max_tool_calls, 3);
   });
+  await t.test('a goal needs a question and regular chat still answers once', async () => {
+    const reserved = await api('/api/commands', { method: 'PUT', body: { name: '/goal', prompt: 'Sample shortcut' } });
+    assert.equal(reserved.status, 400);
+    assert.match(reserved.data.error, /built-in command/i);
+    const start = calls.length;
+    const missing = await chat({ goal: true, message: ' \n ', page: { title: 'Sample table', text: 'Label and total' } });
+    assert.equal(missing.status, 400);
+    assert.equal(calls.length, start);
+
+    script = () => ({ output: [text('The table has a label and a total.')] });
+    const regular = await chat({ message: 'What is in this table?' });
+    assert.ok(regular.done, JSON.stringify(regular));
+    assert.equal(regular.done.goalStatus, undefined);
+    assert.equal(calls.length, start + 1);
+    assert.ok((calls.at(-1).body.tools || []).every(entry => !['report_goal', 'verify_goal'].includes(entry.name)));
+  });
+  await t.test('a goal continues after a plain reply and needs an independent completion check', async () => {
+    const start = calls.length, question = 'Read the sample table and verify the total on its last row.';
+    const unverified = 'There is a total somewhere in the table.';
+    const feedback = 'Read the last row before calling the goal complete.';
+    const verified = 'The last row shows Total 8.';
+    const turns = [
+      () => text('I can look at the table.'),
+      () => tool('report_goal', { status: 'complete', summary: 'Reviewed the table.', evidence: unverified }),
+      () => tool('verify_goal', { complete: false, feedback }),
+      () => tool('find', { query: 'Total' }),
+      () => tool('report_goal', { status: 'complete', summary: 'Verified that the total is 8.', evidence: verified }),
+      () => tool('verify_goal', { complete: true, feedback: 'The last row was checked.' }),
+    ];
+    script = () => {
+      const turn = turns[calls.length - start - 1];
+      return turn ? { output: [turn()] } : { status: 422 };
+    };
+    const result = await chat({ message: question, goal: true, actions: true }, {
+      base: extendedOrigin,
+      onAct: async e => {
+        assert.equal(e.name, 'find');
+        const posted = await api('/api/chat/act', { base: extendedOrigin, method: 'POST', body: {
+          id: e.id, result: { text: verified },
+        } });
+        assert.equal(posted.status, 200);
+      },
+    });
+    assert.ok(result.done, JSON.stringify(result));
+    assert.equal(result.done.goalStatus, 'complete');
+    assert.deepEqual(result.events.filter(e => e.t === 'act').map(e => e.name), ['find']);
+    assert.equal(result.events.filter(e => e.t === 'done').length, 1);
+    assert.equal(result.done.usage.in, 600);
+    assert.equal(result.done.usage.out, 90);
+    assert.equal(Math.round(result.done.usage.usd * 1e6), 822);
+
+    const requests = calls.slice(start);
+    assert.equal(requests.length, turns.length);
+    for (const i of [0, 1, 3, 4]) {
+      assert.ok(requests[i].body.tools.some(entry => entry.name === 'report_goal'));
+      assert.ok(requests[i].body.tools.every(entry => entry.name !== 'verify_goal'));
+    }
+    for (const [i, evidence] of [[2, unverified], [5, verified]]) {
+      assert.deepEqual(requests[i].body.tools.map(entry => entry.name), ['verify_goal']);
+      assert.ok(JSON.stringify(requests[i].body).includes(question));
+      assert.ok(JSON.stringify(requests[i].body).includes(evidence));
+    }
+    assert.ok(JSON.stringify(requests[3].body).includes(feedback));
+    assert.ok(JSON.stringify(requests[4].body.input).includes(verified));
+    const { status, data } = await api(`/api/chats/${result.done.conversationId}`, { base: extendedOrigin });
+    assert.equal(status, 200);
+    assert.equal(data.messages.find(message => message.role === 'user').goal, true);
+    assert.equal(data.messages.find(message => message.role === 'assistant').goalStatus, 'complete');
+  });
+  await t.test('a blocked goal explains what it needs and can continue in the same conversation', async () => {
+    const start = calls.length, blocker = 'Please supply the missing total.', message = 'Check the total and report it.';
+    script = () => ({ output: [tool('report_goal', { status: 'blocked', summary: blocker, evidence: 'The total field is blank.' })] });
+    const result = await chat({ goal: true, message }, { base: extendedOrigin });
+    assert.ok(result.done, JSON.stringify(result));
+    assert.equal(result.done.goalStatus, 'incomplete');
+    assert.ok(result.events.filter(e => e.t === 'd').map(e => e.v).join('').includes(blocker));
+    assert.equal(calls.length, start + 1);
+
+    const { conversationId } = result.done;
+    script = () => ({ output: [calls.length === start + 2
+      ? tool('report_goal', { status: 'complete', summary: 'The total is 8.', evidence: 'The user supplied the updated table.' })
+      : tool('verify_goal', { complete: true, feedback: 'The updated table supplies the total.' })] });
+    const continued = await chat({ goal: true, message, conversationId, page: { url: 'https://example.test/table', text: 'Total: 8' } }, { base: extendedOrigin });
+    assert.equal(continued.done?.goalStatus, 'complete', JSON.stringify(continued));
+    assert.equal(continued.done.conversationId, conversationId);
+    assert.equal(calls.length, start + 3);
+    assert.ok(JSON.stringify(calls[start + 1].body.input).includes(blocker));
+  });
+  await t.test('a goal cannot verify a browser edit until it freshly observes the result', async () => {
+    const start = calls.length, target = { type: 'ref', ref: 'ref_2' }, value = 'Updated label';
+    const observed = `textbox "Sample label" [${target.ref}] value="${value}"`;
+    const turns = [
+      () => tool('form_input', { target, value }),
+      () => tool('report_goal', { status: 'complete', summary: 'Updated the label.', evidence: 'The edit returned success.' }),
+      () => tool('read_page', { ref: target.ref }),
+      () => tool('report_goal', { status: 'complete', summary: 'Updated and checked the label.', evidence: observed }),
+      () => tool('verify_goal', { complete: true, feedback: 'The fresh read shows the requested label.' }),
+    ];
+    script = () => {
+      const turn = turns[calls.length - start - 1];
+      return turn ? { output: [turn()] } : { status: 422 };
+    };
+    let field = 'Original label';
+    const result = await chat({ goal: true, actions: true, message: 'Update the sample label, then check the result.' }, {
+      base: extendedOrigin,
+      onAct: async e => {
+        if (e.name === 'form_input') field = e.input.value;
+        const observation = e.name === 'form_input' ? { value: field }
+          : { text: `textbox "Sample label" [${target.ref}] value="${field}"` };
+        assert.equal((await api('/api/chat/act', { base: extendedOrigin, method: 'POST', body: {
+          id: e.id, result: observation,
+        } })).status, 200);
+      },
+    });
+    assert.equal(result.done?.goalStatus, 'complete', JSON.stringify(result));
+    assert.deepEqual(result.events.filter(e => e.t === 'act').map(({ name, ask }) => [name, ask]), [['form_input', true], ['read_page', false]]);
+    const requests = calls.slice(start).map(request => request.body);
+    assert.equal(requests.length, turns.length);
+    assert.ok(requests[2].tools.every(entry => entry.name !== 'verify_goal'));
+    assert.match(JSON.stringify(requests[2].input), /Read the current page to check what changed/);
+    assert.deepEqual(requests[4].tools.map(entry => entry.name), ['verify_goal']);
+    assert.ok(requests[4].input.some(item => item.type === 'function_call_output' && item.output.some(part => part.text === observed)));
+  });
+  await t.test('a goal can make progress past the ordinary model-round limit', async () => {
+    const start = calls.length;
+    script = () => {
+      const round = calls.length - start;
+      if (round <= 49) return { output: [tool('report_goal', { status: 'continue', summary: `Completed section ${round}.`, evidence: `Section ${round} is checked.` })] };
+      if (round === 50) return { output: [tool('report_goal', { status: 'complete', summary: 'All sections checked.', evidence: 'The 49 sections are accounted for.' })] };
+      return { output: [tool('verify_goal', { complete: true, feedback: 'All sections were checked.' })] };
+    };
+    const result = await chat({ goal: true, message: 'Check all 49 sections of the sample list.' });
+    assert.equal(result.done?.goalStatus, 'complete', JSON.stringify(result));
+    assert.equal(calls.length, start + 51);
+    assert.ok(result.events.some(e => e.t === 'note' && e.v === 'Completed section 49.'));
+  });
+  await t.test('long browser goals stop resending older page text and screenshots while preserving the current evidence', async t => {
+    const start = calls.length, objective = 'Review the sample sections and check the latest table total.';
+    const oldMarker = 'Early observation tail: archived labels only.';
+    const oldPage = Array.from({ length: 180 }, (_, i) => `Archived row ${i + 1} contains its label and a subtotal.\n`).join('') + oldMarker;
+    const newestPage = 'The current table has Total 8 in its last row.';
+    const oldScreenshot = `data:image/png;base64,${Buffer.from('early screenshot fixture ' + 'f'.repeat(48_000)).toString('base64')}`;
+    const newestScreenshot = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const turns = [
+      () => tool('read_page', {}),
+      () => tool('screenshot', {}),
+      ...Array.from({ length: 8 }, (_, i) => () => tool('report_goal', { status: 'continue', summary: `Reviewed sample section ${i + 1}.`, evidence: `Section ${i + 1} was accounted for.` })),
+      () => tool('screenshot', {}),
+      () => tool('read_page', {}),
+      () => tool('report_goal', { status: 'complete', summary: 'Reviewed the sample sections and verified the total is 8.', evidence: newestPage }),
+      () => tool('verify_goal', { complete: true, feedback: 'The latest table shows the total.' }),
+    ];
+    script = () => {
+      const turn = turns[calls.length - start - 1];
+      return turn ? { output: [turn()] } : { status: 422 };
+    };
+    let captures = 0, reads = 0;
+    const result = await chat({ goal: true, actions: true, message: objective }, {
+      base: extendedOrigin,
+      onAct: async e => {
+        const result = e.name === 'screenshot' ? { image: ++captures === 1 ? oldScreenshot : newestScreenshot, w: 800, h: 600 }
+          : { text: ++reads === 1 ? oldPage : newestPage };
+        assert.equal((await api('/api/chat/act', { base: extendedOrigin, method: 'POST', body: { id: e.id, result } })).status, 200);
+      },
+    });
+    assert.equal(result.done?.goalStatus, 'complete', JSON.stringify(result));
+    const requests = calls.slice(start);
+    assert.equal(requests.length, turns.length);
+    const early = JSON.stringify(requests[2].body.input), late = JSON.stringify(requests.at(-2).body.input);
+    assert.ok(early.includes(oldMarker));
+    assert.ok(early.includes(oldScreenshot));
+    assert.ok(!late.includes(oldMarker));
+    assert.ok(!late.includes(oldScreenshot));
+    assert.ok(late.includes(newestPage));
+    assert.ok(late.includes(newestScreenshot));
+    assert.ok(requests.at(-2).bytes < requests[2].bytes * 0.5, `Expected a smaller late request: ${requests[2].bytes} → ${requests.at(-2).bytes}`);
+    t.diagnostic(`Goal request bytes after the first two observations and after ten more rounds: ${requests[2].bytes} → ${requests.at(-2).bytes}.`);
+    for (const { body } of requests) {
+      assert.ok(JSON.stringify(body.input).includes(objective));
+      const precedingCalls = new Set();
+      for (const item of body.input) {
+        if (item.type === 'function_call') precedingCalls.add(item.call_id);
+        if (item.type === 'function_call_output') assert.ok(precedingCalls.has(item.call_id), `Unpaired tool output ${item.call_id}`);
+      }
+    }
+  });
+  await t.test('a goal cannot claim completion when its quota prevents verification', async () => {
+    const { rows: [goalUser] } = await db.query(`INSERT INTO users(username,password_hash,status,limit_kind,limit_value)
+      VALUES('goal-budget-user','x','trusted','tokens',10000) RETURNING id`);
+    const token = await session(Number(goalUser.id)), start = calls.length;
+    script = () => ({
+      output: [tool('report_goal', { status: 'complete', summary: 'Verified the table.', evidence: 'The total is 8.' })],
+      usage: { input_tokens: 9_800, output_tokens: 100 },
+    });
+    const result = await chat({ goal: true, message: 'Verify the total.' }, { base: extendedOrigin, token });
+    assert.ok(result.done, JSON.stringify(result));
+    assert.equal(result.done.goalStatus, 'incomplete');
+    assert.equal(result.done.usage.pct, 99);
+    assert.equal(calls.length, start + 1);
+  });
+  await t.test('a Muse goal with browser actions off retries a transient provider failure', async () => {
+    const base = await startApp(db.options.connectionString, undefined, {
+      OPENAI_API_KEY: '', OPENROUTER_API_KEY: 'local-router-fixture-only', OPENROUTER_MODEL: '',
+    });
+    const start = calls.length;
+    script = () => {
+      if (calls.length === start + 1) return { status: 503 };
+      return { output: [calls.length === start + 2
+        ? tool('report_goal', { status: 'complete', summary: 'Prepared a two-item packing list.', evidence: 'Water and a notebook are listed.' })
+        : tool('verify_goal', { complete: true, feedback: 'The list has two items.' })] };
+    };
+    const result = await chat({ model: 'openrouter', goal: true, message: 'Prepare a two-item packing list.', actions: false }, { base });
+    assert.equal(result.done?.goalStatus, 'complete', JSON.stringify(result));
+    assert.equal(result.done.model, 'Muse Spark 1.3');
+    assert.ok(result.events.every(e => e.t !== 'act'));
+    const requests = calls.slice(start);
+    assert.ok(requests.every(request => request.url === '/router-responses'));
+    assert.deepEqual(requests.map(({ body }) => body.tools.map(entry => entry.name)), [['report_goal'], ['report_goal'], ['verify_goal']]);
+  });
   await t.test('browser steps reuse approval checks and return text/images with the original reasoning and call ids', async () => {
     const start = calls.length;
     script = () => ({ output: calls.length === start + 1 ? [{ type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'opaque' }, tool('read_page', {})]
@@ -409,6 +628,58 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     assert.equal(calls.at(-1).body.input.at(-1).output[1].type, 'input_image');
     const saved = (await db.query("SELECT steps FROM messages WHERE conversation_id=$1 AND role='assistant'", [result.done.conversationId])).rows[0];
     assert.equal(JSON.parse(saved.steps).length, 3);
+  });
+  await t.test('coordinate clicks require a successful screenshot and keep normal approval and ref actions', async () => {
+    const start = calls.length;
+    const point = { type: 'coordinate', x: 799.8, y: 599.7 };
+    const checkedPoint = { type: 'coordinate', x: 799, y: 599 };
+    const dropdown = { type: 'ref', ref: 'ref_5' }, option = { type: 'ref', ref: 'ref_6' };
+    const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const turns = [
+      () => tool('left_click', { target: point }),
+      () => tool('screenshot', {}),
+      () => tool('left_click', { target: point }),
+      () => tool('screenshot', {}),
+      () => tool('left_click', { target: { ...point, x: 800 } }),
+      () => tool('left_click', { target: point }),
+      () => tool('form_input', { target: dropdown, value: 'Option B' }),
+      () => tool('left_click', { target: option }),
+      () => text('Checked the dropdowns.'),
+    ];
+    script = () => {
+      const turn = turns[calls.length - start - 1];
+      return turn ? { output: [turn()] } : { status: 422 };
+    };
+    let captures = 0;
+    const result = await chat({ actions: true, image, message: 'Open the control and select Option B in the sample dropdowns.' }, {
+      base: extendedOrigin,
+      onAct: async e => {
+        let result;
+        if (e.name === 'screenshot') result = { image: ++captures === 1 ? 'bad screenshot' : image, w: 800, h: 600 };
+        else if (e.name === 'form_input') result = { role: 'combobox', label: 'Native dropdown', value: e.input.value };
+        else result = { role: e.input.target.type === 'coordinate' ? 'button' : 'option', label: 'Option B' };
+        const submitted = await api('/api/chat/act', { base: extendedOrigin, method: 'POST', body: { id: e.id, result } });
+        assert.equal(submitted.status, 200);
+      },
+    });
+    assert.ok(result.done, JSON.stringify(result));
+    assert.deepEqual(result.events.filter(e => e.t === 'act').map(({ name, input, ask }) => [name, input, ask]), [
+      ['screenshot', {}, false], ['screenshot', {}, false], ['left_click', { target: checkedPoint }, true],
+      ['form_input', { target: dropdown, value: 'Option B' }, true], ['left_click', { target: option }, true],
+    ]);
+    const requests = calls.slice(start).map(request => request.body);
+    assert.equal(requests.length, turns.length);
+    const clickSchema = JSON.stringify(requests[0].tools.find(entry => entry.name === 'left_click').parameters);
+    assert.match(clickSchema, /coordinate/);
+    assert.match(clickSchema, /ref/);
+    const responseText = i => requests[i].input.at(-1).output[0].text;
+    assert.match(responseText(1), /screenshot first/i);
+    assert.match(responseText(2), /screenshot didn’t come through/i);
+    assert.match(responseText(3), /screenshot first/i);
+    assert.match(responseText(5), /outside the screenshot/i);
+    assert.match(responseText(6), /clicked.*799.*599/i);
+    assert.match(responseText(7), /set.*Option B/i);
+    assert.match(responseText(8), /clicked.*Option B/i);
   });
   await t.test('resuming a rotated chat keeps the pending browser action and completes the same run once', async () => {
     const base = await startApp(db.options.connectionString, undefined, { PAGEBOT_TEST_CHAT_ROTATION_MS: '350' });
@@ -691,7 +962,7 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
       { name: 'read_page', input: {} }, { name: 'find', input: { query: 'Labels' } }, { name: 'get_page_text', input: {} },
     ];
     const largeText = 'Z'.repeat(60_000);
-    for (const [base, lengths] of [[origin, [50_000, 50_000, 20_000]], [extendedOrigin, [12_000, 12_000, 12_000]]]) {
+    for (const [base, lengths] of [[origin, [50_000, 50_000, 20_000]], [extendedOrigin, [900, 12_000, 12_000]]]) {
       const start = calls.length;
       script = () => {
         const action = actions[calls.length - start - 1];
@@ -709,7 +980,8 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
       assert.deepEqual(observations.map(observation => /Z+/.exec(observation)[0].length), lengths);
       assert.match(observations[2], /URL: https:\/\/example\.test\/form\nTitle: Labels/);
       if (base === extendedOrigin) {
-        assert.ok(observations.every(observation => /\[Page output truncated\..*targeted/.test(observation)));
+        assert.match(observations[0], /\[Earlier observation shortened\./);
+        assert.ok(observations.slice(1).every(observation => /\[Page output truncated\..*targeted/.test(observation)));
       } else {
         assert.ok(observations.slice(0, 2).every(observation => /\[Cut off at 50,000 characters\./.test(observation)));
         assert.ok(observations[2].endsWith('Z'.repeat(20_000)));

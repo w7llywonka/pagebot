@@ -95,6 +95,7 @@ async function fixture(t, { prefs = {}, models = boot.models } = {}) {
     };
     // the shared tab: a 3200×2000 frame (a 1600×1000 viewport at 2×), red in the top-left quarter. Records whether a click started it.
     window.__shares = [];
+    Object.defineProperty(window, 'CropTarget', { configurable: true, value: { fromElement: async () => ({}) } });
     navigator.mediaDevices.getDisplayMedia = async opts => {
       window.__shares.push({ clicked: navigator.userActivation.isActive, preferCurrentTab: !!opts.preferCurrentTab });
       if (window.__deny) throw new DOMException('Permission denied', 'NotAllowedError');
@@ -102,7 +103,11 @@ async function fixture(t, { prefs = {}, models = boot.models } = {}) {
       c.width = 3200; c.height = 2000;
       const paint = () => { g.fillStyle = '#0000ff'; g.fillRect(0, 0, 3200, 2000); g.fillStyle = '#ff0000'; g.fillRect(0, 0, 1600, 1000); };
       paint(); setInterval(paint, 100);
-      return c.captureStream(10);
+      const stream = c.captureStream(10), [track] = stream.getVideoTracks();
+      const getSettings = track.getSettings.bind(track);
+      track.getSettings = () => ({ ...getSettings(), displaySurface: 'browser' });
+      track.cropTo = async target => { if (target && window.__otherTab) throw new DOMException('Wrong tab', 'NotAllowedError'); };
+      return stream;
     };
   });
   await context.route('**/*', async route => {
@@ -490,6 +495,106 @@ browserTest('the panel runs the tools through the bookmarklet; the first screens
   assert.equal(await p.frame.locator('.athumb').count(), 3, 'a thumbnail on each screenshot and zoom');
   await p.push({ t: 'd', v: 'A shop.' }); await p.push(done);
   await p.frame.locator('.msg.bot .meta').waitFor();
+});
+
+browserTest('a verified screenshot opens a dropdown and selects its option through the usual approval card', async t => {
+  const f = await fixture(t), p = await f.panel();
+  await f.page.evaluate(() => {
+    const group = document.createElement('div');
+    group.id = 'delivery-demo';
+    group.style.cssText = 'position:fixed;top:80px;left:430px;width:150px';
+    group.innerHTML = `<button id="delivery-menu" type="button" role="combobox" aria-expanded="false">Delivery</button>
+      <div id="delivery-list" role="listbox" hidden>
+        <div role="option" id="delivery-standard">Standard</div>
+        <div role="option" id="delivery-express">Express</div>
+      </div>
+      <select id="delivery-carrier" aria-label="Carrier"><option value="regular">Regular mail</option><option value="courier">Courier</option></select>`;
+    document.body.append(group);
+    const trigger = group.querySelector('#delivery-menu'), list = group.querySelector('#delivery-list');
+    trigger.onclick = () => { list.hidden = !list.hidden; trigger.setAttribute('aria-expanded', String(!list.hidden)); };
+    list.onclick = e => { group.dataset.choice = e.target.textContent; };
+  });
+  const shot = id => p.push({ t: 'act', id, name: 'screenshot', input: {}, wait: 20000, ask: false });
+  const click = (id, target) => p.push({ t: 'act', id, name: 'left_click', input: { target }, wait: 20000, ask: true });
+  const point = async selector => {
+    const box = await f.page.locator(selector).boundingBox();
+    return { type: 'coordinate', x: Math.round((box.x + box.width / 2) * 0.98), y: Math.round((box.y + box.height / 2) * 0.98) };
+  };
+  const card = p.frame.locator('.acard:not(.share)');
+  const allow = card.getByRole('button', { name: 'Allow', exact: true });
+  await p.ask();
+  await shot('open-view');
+  await p.frame.locator('.acard.share').getByRole('button', { name: 'Share this tab' }).click();
+  await f.waitActs(1);
+  await click('open', await point('#delivery-menu'));
+  assert.match(await card.locator('.aq').innerText(), /Click the “Delivery” dropdown/);
+  assert.equal(await f.page.locator('#delivery-list').isVisible(), false);
+  await allow.click();
+  await f.waitActs(2);
+  assert.equal(f.acts()[1].note, 'Clicked the “Delivery” dropdown');
+  assert.equal(await f.page.locator('#delivery-list').isVisible(), true);
+
+  const express = await point('#delivery-express');
+  await click('old-view', express);
+  await f.waitActs(3);
+  assert.match(f.acts()[2].result.error, /changed after the screenshot/);
+  await shot('options-view');
+  await f.waitActs(4);
+  const standard = await point('#delivery-standard');
+  await click('skip', standard);
+  assert.match(await card.locator('.aq').innerText(), /Click the “Standard” option/);
+  await card.getByRole('button', { name: 'Skip', exact: true }).click();
+  await f.waitActs(5);
+  assert.equal(f.acts()[4].denied, true);
+  const { text } = await f.tool('find', { query: 'Standard option' });
+  const standardRef = text.match(/option "Standard" \[(ref_\d+)\]/)?.[1];
+  assert.ok(standardRef, `Find should return the open listbox option. Received ${text}`);
+  await click('again-by-ref', { type: 'ref', ref: standardRef });
+  await f.waitActs(6);
+  assert.equal(f.acts()[5].denied, true);
+  assert.equal(await card.count(), 0);
+
+  await click('changed-option', express);
+  assert.match(await card.locator('.aq').innerText(), /Click the “Express” option/);
+  await f.page.locator('#delivery-express').evaluate(e => e.replaceWith(e.cloneNode(true)));
+  await allow.click();
+  await f.waitActs(7);
+  assert.match(f.acts()[6].result.error, /control changed/);
+  assert.equal(await f.page.locator('#delivery-demo').getAttribute('data-choice'), null);
+
+  await shot('fresh-options-view');
+  await f.waitActs(8);
+  await click('choose-express', express);
+  await allow.click();
+  await f.waitActs(9);
+  assert.equal(f.acts()[8].note, 'Clicked the “Express” option');
+  assert.equal(await f.page.locator('#delivery-demo').getAttribute('data-choice'), 'Express');
+  assert.equal('review' in f.acts()[8].result, false);
+
+  const carrier = await f.tool('find', { query: 'Carrier dropdown' });
+  const carrierRef = carrier.text.match(/combobox "Carrier" \[(ref_\d+)\]/)?.[1];
+  assert.ok(carrierRef, `Find should return the native dropdown. Received ${carrier.text}`);
+  await p.push({ t: 'act', id: 'choose-carrier', name: 'form_input', input: { target: { type: 'ref', ref: carrierRef }, value: 'Courier' }, wait: 20000, ask: true });
+  assert.match(await card.locator('.aq').innerText(), /Pick “Courier” in the “Carrier” dropdown/);
+  assert.equal(await f.page.locator('#delivery-carrier').inputValue(), 'regular');
+  await allow.click();
+  await f.waitActs(10);
+  assert.equal(f.acts()[9].result.value, 'courier');
+  assert.equal(await f.page.locator('#delivery-carrier').inputValue(), 'courier');
+});
+
+browserTest('a screenshot from a different shared tab cannot be used for clicks', async t => {
+  const f = await fixture(t), p = await f.panel();
+  await p.frame.evaluate(() => { window.__otherTab = true; });
+  await p.ask();
+  await p.push({ t: 'act', id: 'other-view', name: 'screenshot', input: {}, wait: 20000, ask: false });
+  await p.frame.locator('.acard.share').getByRole('button', { name: 'Share this tab' }).click();
+  await f.waitActs(1);
+  assert.match(f.acts()[0].result.image, /^data:image\/jpeg;base64,/);
+  await p.push({ t: 'act', id: 'other-click', name: 'left_click', input: { target: { type: 'coordinate', x: 35, y: 80 } }, wait: 20000, ask: true });
+  await f.waitActs(2);
+  assert.match(f.acts()[1].result.error, /needs a verified share of this browser tab/);
+  assert.equal(await p.frame.locator('.acard').count(), 0);
 });
 
 browserTest('Not now gives the model an error and no second card in that answer; with Skip all permissions the card still asks, saying why', async t => {

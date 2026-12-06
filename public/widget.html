@@ -2182,6 +2182,7 @@ let limits = { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 };
 let models = [{ key: 'terra_light', label: 'GPT-6.1 Terra Light' }, { key: 'terra_medium', label: 'GPT-6.1 Terra Medium' }];
 let view = 'boot', convId = null, pageOn = true, img = null, imgKind = 'shot', busy = false, stream = null, video = null;
 let area = null; // the region you picked, as fractions of the shared frame; while it's set, every message sends a new shot of it
+const tabChecks = new WeakMap();
 let minimized = false, unseen = false;
 let pet = null, petMode = false; // the panda while minimized (see "the pet")
 let ctrl = null, chatGen = 0, activeChat = null; // the current answer and the chat it belongs to
@@ -3136,6 +3137,7 @@ function markQuotes(out, text, ev) {
 //   run(arg):     does something in the panel and sends nothing. `arg` is the text typed after the command, which stays
 //                 in the message box unless `takes` is set. `mod` ones (/web, /page) with text after them apply to
 //                 just that message instead. With `alone`, it's only a command when nothing follows it.
+//   goal:         sends the following text as a goal, with only the usual page and tool settings.
 // Optional: why() says why it can't run right now (the list greys it out with that reason), and hide() leaves it out of
 // the list where it can never work. No command ever changes a permission setting. Other features add theirs with one
 // line here, as /history, /pdf and /actions do below; the name must also go in BUILTIN_COMMANDS in server.js.
@@ -3145,6 +3147,7 @@ const BUILTINS = [
   { name: 'summarize', icon: '📝', hint: standalone ? 'Summarize what you add or paste' : 'Summarize this page', starter: 'Summarize this page', prompt: w => `Summarize ${w}.` },
   { name: 'keypoints', icon: '🔑', hint: 'The key points', starter: 'Key points', prompt: w => `What are the key points of ${w}?` },
   { name: 'simple', icon: '💡', hint: 'Explain it simply', starter: 'Explain it simply', prompt: w => `Explain ${w} simply, as if I’m new to the topic.` },
+  { name: 'goal', icon: '◎', hint: 'Work toward an outcome over multiple steps', needsInput: true, goal: true, inputHint: 'Describe your goal after /goal, then press Enter.' },
   { name: 'new', icon: '➕', hint: 'Start a new chat', run: () => startNewChat() },
   { name: 'history', icon: '🕘', hint: 'Your past chats', takes: true, run: arg => openHistory(arg) },
   { name: 'web', icon: '🌐', hint: 'Search the web for one message, or turn web search on or off', mod: 'web', run: () => $('#webBtn').click(),
@@ -4279,11 +4282,13 @@ function showPast({ chat, messages, earlier }, here) {
   if (target) top.append(el('br'), same ? 'This page is already part of it.' : 'The page you’re on isn’t part of it. Turn on Page text in + to add it.');
   if (earlier) top.append(el('br'), 'Earlier messages aren’t shown here, but pagebot still has them.');
   box.appendChild(top);
-  let doc = null, anyPdf = false; // doc: the page an answer's quotes came from, the last one sent with a question
+  let doc = null, anyPdf = false, goal = ''; // doc: the page an answer's quotes came from, the last one sent with a question
   for (const m of messages) {
     if (m.role === 'user') {
       if (m.url) doc = m.url;
       const u = pastMsg(box, 'user', m.text ? esc(m.text).replace(/\n/g, '<br>') : '<i>(no text)</i>', [m.page && '📄 page', m.image && '📷 screenshot', m.annotated && '✏ annotated', m.web && '🌐 web'].filter(Boolean).join(' · '));
+      goal = m.goal ? m.text : '';
+      if (goal) cmdTag(u, 'goal');
       if (m.highlight) {
         const h = el('div', 'hq'), flat = oneLine(m.highlight);
         h.textContent = `✂️ “${flat.length > 200 ? flat.slice(0, 200).trimEnd() + '…' : flat}”`; h.title = flat.length > 600 ? flat.slice(0, 600) + '…' : flat;
@@ -4294,7 +4299,7 @@ function showPast({ chat, messages, earlier }, here) {
     }
     const bot = pastMsg(box, 'bot', m.text ? md(m.text) : m.stopped ? '<span class="stp">Stopped</span>' : '<i>(Nothing came back. Try asking again.)</i>'), out = bot.querySelector('.body');
     finish(bot, out, { model: m.model || 'Claude', fallback: !!m.fallback, usage: m.usage, searches: m.searches, sources: m.sources, stop: m.stop,
-      ...('refusal' in m && { refusal: m.refusal }) }, m.text);
+      goalStatus: m.goalStatus, ...('refusal' in m && { refusal: m.refusal }) }, m.text, goal);
     if (m.steps?.length) { // page actions: what it did on the page, as read-only lines
       const sl = el('div', 'steps');
       for (const s of m.steps) {
@@ -4504,16 +4509,19 @@ $('#actNo').onclick = () => { $('#actWarn').hidden = true; $('#actSkip').focus()
 const ACT_ICON = { screenshot: '📸', zoom: '🔍', read_page: '📄', find: '🔎', get_page_text: '📃', scroll: '↕', scroll_to: '↧', hover: '👆', mouse_move: '➜', wait: '⏳', highlight: '🖍',
   left_click: '🖱', right_click: '🖱', middle_click: '🖱', double_click: '🖱', triple_click: '🖱', left_click_drag: '✋', left_mouse_down: '🖱', left_mouse_up: '🖱',
   type: '⌨', key: '⌨', hold_key: '⌨', form_input: '☑', find_elements: '🔎', fill: '⌨', select: '☰', check: '☑', click: '🖱' };
-// the members that ask first: left_click and form_input on a ref, run by the bookmarklet's click/fill/select/check (its 'act'),
-// which refuses protected fields and holds anything that leaves the page to an approval of where it goes
+// The host checks clicks and edits before the panel asks for approval. A screenshot click also binds the point
+// to the captured view and the reviewed element.
 const actRef = t => { const m = /^ref_(\d{1,9})$/.exec(t?.ref || ''); return m ? +m[1] : 0; };
 const truthy = v => v === true || v === 1 || /^(true|yes|on|1|checked)$/i.test(String(v));
 const SHOT_MAX = 1568; // a screenshot's long edge in pixels, the most the model takes in without shrinking it
 const SHOT_NO = 'Screenshots aren’t available: the user didn’t share the tab this time. Use read_page, find or get_page_text instead, and don’t ask for another screenshot in this answer.';
 // the bookmarklet's browser tools (bookmarklet v12): read_page, find, get_page_text, scroll, scroll_to, hover, mouse_move, and view (the viewport's size)
 const tool = (name, input = {}, ms = 15000) => ask('tool', { name, input }, ms);
-// the model's points are pixels of its latest screenshot; the page works in CSS pixels of its viewport (k: screenshot pixels per CSS pixel)
-const toCss = (run, t) => t?.type === 'coordinate' ? { type: 'coordinate', x: t.x / (run.shot?.k || 1), y: t.y / (run.shot?.k || 1) } : t;
+const shotViewChanged = (a, b) => !b || ['w', 'h', 'sx', 'sy', 'dpr', 'documentId'].some(key => a[key] !== b[key]);
+const toCss = (run, t) => t?.type === 'coordinate' && run.shot
+  ? { type: 'coordinate', x: t.x * run.shot.view.w / run.shot.w, y: t.y * run.shot.view.h / run.shot.h } : t;
+const POINT_STALE = 'The page changed after the screenshot. Take a fresh full screenshot, or use read_page or find.';
+function invalidatePoint(run) { if (run.shot) run.shot.stale = true; }
 const actFor = (current, ms) => new Promise(res => { const end = Date.now() + ms, tick = () => !current() || Date.now() >= end ? res() : setTimeout(tick, Math.min(200, end - Date.now())); tick(); });
 // the bookmarklet's refusals, in words for the model (the first sentence shows in the step line)
 const ACT_NO = {
@@ -4522,6 +4530,10 @@ const ACT_NO = {
   payment: 'pagebot never reads or types into payment card fields. Ask the user to fill it in themselves.',
   file: 'pagebot never opens file pickers. Ask the user to choose the file themselves.',
   off: 'It’s disabled or read-only right now.',
+  stale: POINT_STALE,
+  point: 'There’s no supported control at that point. Use read_page or find, or tell the user what they can click.',
+  changed: 'The control changed before it could be clicked. Inspect the page again.',
+  expired: 'The click expired before it was sent. Inspect the page again before clicking.',
   radio: 'A radio button can’t be unticked. Pick another option instead.',
   nav: 'This click leaves the page, so it needs the user’s approval.',
   tab: 'This click opens another site in a new tab, so it needs the user’s approval.',
@@ -4529,8 +4541,8 @@ const ACT_NO = {
 const actNo = r => r.no === 'kind' ? `That’s a ${r.role || 'different element'}, not the kind of element this tool works on.`
   : r.no === 'option' ? `There’s no option like that. It has: ${(r.opts || []).join(', ')}.` : r.no === 'err' ? `It went wrong on the page. ${r.why || ''}` : ACT_NO[r.no] || 'It couldn’t be done.';
 const clip = (v, n) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
-const ACT_KIND = { textbox: 'box', searchbox: 'box', combobox: 'list', listbox: 'list', select: 'list', checkbox: 'checkbox', radio: 'option', switch: 'switch', button: 'button', link: 'link',
-  heading: 'heading', tab: 'tab', menuitem: 'menu item', option: 'option', img: 'image', iframe: 'frame', canvas: 'drawing', slider: 'slider' };
+const ACT_KIND = { textbox: 'box', searchbox: 'box', combobox: 'dropdown', listbox: 'list', select: 'dropdown', checkbox: 'checkbox', radio: 'option', switch: 'switch', button: 'button', link: 'link',
+  heading: 'heading', tab: 'tab', menuitem: 'menu item', menuitemcheckbox: 'menu item', menuitemradio: 'menu item', option: 'option', img: 'image', iframe: 'frame', canvas: 'drawing', slider: 'slider' };
 const actWhat = (input, info) => { const k = ACT_KIND[info?.role] || 'element'; return info?.label ? `the “${clip(info.label, 50)}” ${k}` : `${k} ${input.ref || ''}`.trim(); };
 // a step in words: [while it runs, once it's done]; r is what came back
 function actRead(name, input, r) {
@@ -4590,20 +4602,19 @@ function actAsk(run, line, now, info, deadline) {
     line.hidden = true; line.after(card); scroll();
   });
 }
-// screenshot and zoom: a frame of the shared tab (the panel hides while it's taken), mapped onto the page's viewport.
-// The frame is scaled to the viewport's CSS pixels, then down so the long edge fits SHOT_MAX; that scale (run.shot.k) holds for
-// the whole answer, so every screenshot is the same size and the model's points turn back into CSS pixels (toCss).
-// zoom crops a fresh full-resolution frame. Browsers start sharing a tab only from a click, so the first time it's a card.
+// The latest full screenshot defines the coordinate grid. Zoom crops a fresh frame in that same grid.
 async function actShot(run, line, region, deadline, current) {
   if (!extensionHost && !navigator.mediaDevices?.getDisplayMedia) return { error: 'Screenshots aren’t available in this browser. Use read_page, find or get_page_text instead.' };
   if (run.noShare) return { error: SHOT_NO };
-  const view = await tool('view', {}, 3000);
+  const view = await tool('view', { visual: true }, 3000);
   if (!current()) return null;
   if (!(view?.w > 0 && view?.h > 0)) return { error: 'The page didn’t say how big it is, so a screenshot can’t be lined up with it.' };
+  if (region && (!run.shot || shotViewChanged(run.shot.view, view))) return { error: POINT_STALE };
+  const verifyTab = !!view.documentId && !region;
   let c = null, e = null;
-  if (stream?.active || extensionHost && run.extensionCapture) { try { c = await grab(); } catch (x) { e = x; } }
+  if (stream?.active || extensionHost && run.extensionCapture) { try { c = await grab(verifyTab); } catch (x) { e = x; } }
   else {
-    const v = await shareCard(run, line, deadline);
+    const v = await shareCard(run, line, deadline, verifyTab);
     if (v === 'stop' || !current()) return null;
     if (v === 'no') { run.noShare = true; return { error: SHOT_NO }; }
     if (v === 'late') return { error: 'The user didn’t answer in time, so there’s no screenshot. Use read_page or find instead.' };
@@ -4613,21 +4624,31 @@ async function actShot(run, line, region, deadline, current) {
   if (embedded) tell('show');
   if (e?.name === 'NotAllowedError') { run.noShare = true; return { error: 'The tab wasn’t shared (the user or the browser said no), so screenshots aren’t available. Use read_page, find or get_page_text instead.' }; }
   if (e || !c) return { error: `The screenshot didn’t work: ${clip(e?.message || e || 'no frame', 200)}` };
-  if (!run.shot) run.shot = { k: Math.min(1, SHOT_MAX / Math.max(view.w, view.h)) };
-  const k = run.shot.k, fx = c.width / view.w, fy = c.height / view.h; // frame pixels per CSS pixel (the device pixel ratio, near enough)
+  if (view.documentId) {
+    const after = await tool('view', { visual: true }, 3000);
+    if (!current()) return null;
+    if (shotViewChanged(view, after)) return { error: POINT_STALE };
+  }
+  const k = Math.min(1, SHOT_MAX / Math.max(view.w, view.h));
   let sx = 0, sy = 0, sw = c.width, sh = c.height, w = Math.max(1, Math.round(view.w * k)), h = Math.max(1, Math.round(view.h * k));
   if (region) {
     const [x0, y0, x1, y1] = region;
-    sx = x0 / k * fx; sy = y0 / k * fy; sw = (x1 - x0) / k * fx; sh = (y1 - y0) / k * fy;
+    sx = x0 / w * c.width; sy = y0 / h * c.height; sw = (x1 - x0) / w * c.width; sh = (y1 - y0) / h * c.height;
     const s = Math.min(1, SHOT_MAX / Math.max(sw, sh));
     w = Math.max(1, Math.round(sw * s)); h = Math.max(1, Math.round(sh * s));
   }
   const out = el('canvas'); out.width = w; out.height = h;
   out.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, w, h);
-  return { image: out.toDataURL('image/jpeg', 0.8), w, h, scale: k };
+  const image = out.toDataURL('image/jpeg', 0.8);
+  if (!region) {
+    const source = stream?.active && tabChecks.get(stream) ? stream : null;
+    const fits = Math.abs(c.width / c.height / (view.w / view.h) - 1) <= 0.03;
+    run.shot = { view, w, h, source, pointable: !!view.documentId && (extensionHost || !!source) && fits };
+  }
+  return { image, w, h, scale: k };
 }
 // "pagebot wants to see this page": Share this tab starts sharing from that click; Not now means no screenshots this answer
-function shareCard(run, line, deadline) {
+function shareCard(run, line, deadline, verifyTab) {
   return new Promise(resolve => {
     const card = el('div', 'acard share'), q = el('div', 'aq'), ab = el('div', 'ab'), yes = el('button', 'aok'), no = el('button', 'ano');
     q.append(el('span'), el('span')); q.firstChild.textContent = '📸'; q.lastChild.textContent = 'pagebot wants to see this page';
@@ -4640,7 +4661,7 @@ function shareCard(run, line, deadline) {
     // getDisplayMedia straight from the click, while the browser still counts it as one
     yes.onclick = () => {
       if (run.stale() || Date.now() >= deadline) return done('late');
-      yes.disabled = no.disabled = true; grab().then(c => done({ c }), e => done({ e }));
+      yes.disabled = no.disabled = true; grab(verifyTab).then(c => done({ c }), e => done({ e }));
     };
     no.onclick = () => done('no');
     ab.append(yes, no); card.appendChild(ab);
@@ -4710,6 +4731,7 @@ async function pageAct(run, ev) {
   if (!r) return fail(now, 'The page didn’t answer.');
   if (r.error) return fail(now, String(r.error));
   if (name === 'highlight' && !(r.found || []).some(Boolean)) return fail(now, 'Couldn’t find that on the page.');
+  if ((name === 'scroll' && r.moved !== false) || ['scroll_to', 'hover', 'mouse_move', 'highlight'].includes(name)) invalidatePoint(run);
   const done = actRead(name, input, r)[1];
   actSet(line, done, 'done');
   if (r.image) actThumb(line, r.image);
@@ -4718,9 +4740,20 @@ async function pageAct(run, ev) {
 }
 // a click or a field: the bookmarklet checks it first (the element, protected fields, whether it leaves the page), then the card asks
 async function actHand(run, name, input, { line, post, fail, deadline, current, timedOut }) {
-  const ref = actRef(input.target);
-  if (!ref || (name !== 'left_click' && name !== 'form_input')) return fail('Page action', 'That isn’t available here. Click or fill an element by its ref from read_page or find.');
+  const t = input.target, ref = actRef(t), atPoint = name === 'left_click' && t?.type === 'coordinate';
+  if ((!ref && !atPoint) || (name !== 'left_click' && name !== 'form_input')) return fail('Page action', 'That isn’t available here. Click or fill an element by its ref from read_page or find.');
   let op = 'click', x = { ref };
+  if (atPoint) {
+    const shot = run.shot;
+    if (!shot) return fail('Click the screenshot', 'That isn’t available here yet. Take a full screenshot before clicking a point.');
+    if (!shot.view.documentId) return fail('Click the screenshot', 'Update the bookmark or extension to click screenshots. You can still click by ref from read_page or find.');
+    if (shot.stale) return fail('Click the screenshot', POINT_STALE);
+    if (!shot.pointable || (!extensionHost && (!stream?.active || shot.source !== stream))) return fail('Click the screenshot', 'The screenshot needs a verified share of this browser tab. Use read_page or find to click by ref.');
+    if (!Number.isFinite(t.x) || !Number.isFinite(t.y) || t.x < 0 || t.y < 0 || t.x >= shot.w || t.y >= shot.h)
+      return fail('Click the screenshot', 'The point must be inside the latest full screenshot.');
+    const { x: px, y: py } = toCss(run, t), { w, h, sx, sy, documentId } = shot.view;
+    x = { point: { x: px, y: py }, view: { w, h, sx, sy, documentId }, expiresAt: deadline };
+  }
   actSet(line, 'Checking the page…');
   if (name === 'form_input') { // what kind of field decides how it's set
     const peek = await ask('act', { name: 'click', input: x, dry: 1 }, 8000);
@@ -4735,37 +4768,54 @@ async function actHand(run, name, input, { line, post, fail, deadline, current, 
   const page = extra => ask('act', { name: op, input: x, ...extra }, 8000);
   const info = await page({ dry: 1 });
   if (!current()) return timedOut();
-  const what = actWhat({ ref: 'ref_' + ref }, info);
+  const targetRef = atPoint ? info?.ref : ref;
+  const what = actWhat({ ref: targetRef ? 'ref_' + targetRef : '' }, info);
   const [now, done] = op === 'click' ? [`Click ${what}`, `Clicked ${what}`]
     : op === 'fill' ? [`Type “${clip(x.text, 40)}” into ${what}`, `Typed “${clip(x.text, 40)}” into ${what}`]
     : op === 'select' ? [`Pick “${clip(x.option, 40)}” in ${what}`, `Picked “${clip(info?.option || x.option, 40)}” in ${what}`]
     : [`${x.checked ? 'Tick' : 'Untick'} ${what}`, `${x.checked ? 'Ticked' : 'Unticked'} ${what}`];
   if (!info) return fail(now, 'The page didn’t answer.');
   if (info.no) return fail(['password', 'payment', 'file'].includes(info.no) ? 'Tried a protected field' : now, actNo(info)); // (what it tried to type isn't kept)
+  if (atPoint) {
+    if (typeof info.review !== 'string' || !info.review || !Number.isInteger(targetRef) || targetRef < 1) return fail(now, 'The page couldn’t verify the control at that point. Use read_page or find.');
+    x = { ...x, review: info.review };
+  }
+  const clickRef = name === 'left_click' ? targetRef : 0;
+  if (clickRef && run.skippedClicks.has(clickRef)) {
+    actSet(line, `${now} — skipped earlier`, 'skip');
+    return post({ denied: true, note: now });
+  }
   const go = info.nav || info.tab; // leaving the page, or another site in a new tab: asks even with permissions skipped
   if (go || !(prefs.actionsAuto || run.all)) {
     const v = await actAsk(run, line, now, info, deadline);
     if (v === 'stop' || run.stale()) return actSet(line, `${now} — stopped`, 'skip');
     if (!current()) return timedOut();
-    if (v !== 'allow' && v !== 'all') { actSet(line, `${now} — ${v === 'late' ? 'no answer, so not done' : 'skipped'}`, 'skip'); return post({ denied: true, note: now }); }
+    if (v !== 'allow' && v !== 'all') {
+      if (v === 'skip' && clickRef) run.skippedClicks.add(clickRef);
+      actSet(line, `${now} — ${v === 'late' ? 'no answer, so not done' : 'skipped'}`, 'skip');
+      return post({ denied: true, note: now });
+    }
     if (v === 'all') run.all = true;
   }
   if (!current()) return timedOut();
   actSet(line, now + '…');
   if (info.nav) { // the page (and the panel with it) goes away on this click, so its result goes first
-    const accepted = await post({ result: { role: info.role, label: info.label, ok: 1 }, note: done });
+    const note = atPoint ? `Approved: ${now}` : done;
+    const accepted = await post({ result: { role: info.role, label: info.label, ...(atPoint ? { unverified: true } : { ok: 1 }) }, note });
     if (run.cancelled()) return;
     if (Date.now() >= deadline) return timedOut();
     if (!accepted) { actSet(line, `${now} — lost the connection`, 'fail'); return; }
-    actSet(line, done, 'done');
+    invalidatePoint(run);
+    actSet(line, note, 'done');
     return void page({ sure: info.nav }); // (the address that was approved, so a link that changed since asks again)
   }
+  invalidatePoint(run);
   const r = await page(go ? { sure: go } : {});
   if (!current()) return timedOut();
   if (!r) return fail(now, 'The page didn’t answer.');
   if (r.no) return fail(now, actNo(r));
   actSet(line, done, 'done');
-  const { id, ...result } = r;
+  const { id, review, ...result } = r;
   return post({ result, note: done });
 }
 // the answer ended (or you stopped it): cards still waiting give up, and steps still running say they stopped
@@ -5593,8 +5643,33 @@ function stopStream() { if (stream) stream.getTracks().forEach(t => t.stop()); s
 $('#stopBtn').onclick = () => { closeMenus(); stopStream(); setArea(null); $('#q').focus(); };
 if (!embedded) $('#stopBtn .mt').textContent = 'Stop screen sharing';
 
+// A crop to this embedded panel succeeds only on this tab's stream. Restore the full frame before taking a screenshot.
+async function verifySharedTab(s) {
+  const track = s?.getVideoTracks()[0];
+  if (!embedded || !window.CropTarget?.fromElement || !track?.cropTo || track.getSettings().displaySurface !== 'browser' || tabChecks.has(s)) return;
+  tabChecks.set(s, false);
+  const within = p => {
+    let timer;
+    return Promise.race([p, new Promise(resolve => { timer = setTimeout(() => resolve(null), 1500); })]).finally(() => clearTimeout(timer));
+  };
+  let cropped;
+  try {
+    const target = await within(CropTarget.fromElement($('#composer')));
+    if (!target) return;
+    cropped = await within(track.cropTo(target).then(() => true));
+  } catch { return; }
+  // Restore even after a timeout because the first request may still be pending in the browser.
+  try {
+    if (!await within(track.cropTo(null).then(() => true))) throw new Error();
+  }
+  catch {
+    if (stream === s) stopStream();
+    throw new Error('Couldn’t restore the full shared tab. Share this tab again.');
+  }
+  if (cropped && stream === s && s.active) tabChecks.set(s, true);
+}
 // one frame of the shared tab, with the panel hidden while it's taken
-async function grab() {
+async function grab(verifyTab = false) {
   if (extensionHost) {
     const shot = await ask('extensionCapture', {}, 10000);
     if (!shot?.dataUrl || !/^data:image\/(?:png|jpeg);base64,/.test(shot.dataUrl))
@@ -5623,6 +5698,7 @@ async function grab() {
     body.appendChild(video);
     await video.play();
   }
+  if (verifyTab) await verifySharedTab(stream);
   if (embedded) await ask('hide', {}, 1000); // so the panel isn't in the shot
   await wait(350); // frames taken before the panel hid are still on their way
   // The capture sends a frame only when the page changes, sometimes late, so the video can still show the page as it was
@@ -6439,7 +6515,19 @@ function searchStep(bot, query) {
   else s.textContent = 'Searching the web…';
   scroll();
 }
-function finish(bot, out, ev, text) {
+function goalLabel(status) { return status === 'complete' ? 'Goal complete' : status === 'incomplete' ? 'Goal paused' : ''; }
+function continueGoal(meta, objective) {
+  if (!objective) return;
+  const b = el('button', 'mini', 'Continue goal'); b.type = 'button';
+  b.onclick = () => {
+    const draft = `/goal ${objective}`;
+    if (q.value.trim() && q.value.trim() !== draft) note('Clear your current draft before continuing this goal.');
+    else { closeSlash(); setBox(draft); }
+    q.focus();
+  };
+  meta.append(' ', b);
+}
+function finish(bot, out, ev, text, goal) {
   bot.querySelectorAll('.step.live').forEach(s => s.remove());
   if ('refusal' in ev) {
     bot.classList.add('err'); unanswered(bot);
@@ -6456,12 +6544,13 @@ function finish(bot, out, ev, text) {
   }
   const m = el('div', 'meta'), was = quotaPct(cfg?.quota);
   if (ev.quota && cfg) { cfg.quota = ev.quota; renderQuota(); }
-  m.textContent = [ev.model + (ev.fallback ? ' (stepped in)' : ''), usageLine(ev), modelQuotaText(ev.modelQuota),
+  m.textContent = [ev.model + (ev.fallback ? ' (stepped in)' : ''), usageLine(ev), modelQuotaText(ev.modelQuota), goalLabel(ev.goalStatus),
     ev.searches ? `${ev.searches} search${ev.searches === 1 ? '' : 'es'}` : '', ev.quota && ev.usage?.pct == null ? leftToday(ev.quota) : ''].filter(Boolean).join(' · ');
   if (ev.stop === 'max_tokens') {
     m.append(' · The answer was cut short. ');
     const b = el('button', 'mini', 'Allow longer answers'); b.type = 'button'; b.onclick = () => openSheet(true); m.appendChild(b);
   }
+  if (ev.goalStatus === 'incomplete' && !('refusal' in ev)) continueGoal(m, goal);
   if (text && !('refusal' in ev)) copyAct(m, text);
   bot.appendChild(m);
   if (ev.quota && cfg) headsUp(bot, was, quotaPct(ev.quota));
@@ -6527,7 +6616,7 @@ async function readChatEvents(response, chat, receive) {
 }
 
 async function reconnectChat(chat) {
-  if (!chat.retryUntil) chat.retryUntil = Date.now() + 60_000;
+  if (!chat.retryUntil) chat.retryUntil = Date.now() + (chat.goal ? 4 * 60_000 : 60_000);
   while (!chat.signal.aborted && Date.now() < chat.retryUntil) {
     await retryPause(Math.min(chat.retryDelay, chat.retryUntil - Date.now()), chat.signal);
     const remaining = chat.retryUntil - Date.now();
@@ -6598,11 +6687,12 @@ async function send() {
   const what = selection ? 'the highlighted text' : img ? (imgKind === 'paste' ? 'this image' : 'this screenshot') : !standalone ? 'this page' : 'this';
   const text = plan.cmd ? expandCommand(plan.cmd, plan.input, what) : plan.text;
   if (plan.cmd && text.length > 8000) { cancelPreparing(); return void slashHint(`That’s too long once /${plan.cmd.name} is filled in (8,000 characters at most).`); }
+  if (plan.goal && text.length > 8000) { cancelPreparing(); return void slashHint('Keep your goal to 8,000 characters or fewer.'); }
   const acting = actsOn();
   const webNow = !!prefs.web || !!plan.web;
   const tags = [page && '📄 page', selection && '✂️ highlighted', img && (imgKind === 'region' ? '📷 region' : imgKind === 'paste' ? '🖼 image' : '📷 screenshot'), img && inkOn() && '✏ annotated', webNow && '🌐 web', acting && '🖱 actions'].filter(Boolean).join(' · ');
   const u = addMsg('user', text ? esc(text).replace(/\n/g, '<br>') : '<i>(no text)</i>', tags);
-  if (plan.cmd) cmdTag(u, plan.cmd.name);
+  if (plan.goal) cmdTag(u, 'goal'); else if (plan.cmd) cmdTag(u, plan.cmd.name);
   if (img) { const im = el('img', 'thumb'); im.src = img; u.appendChild(im); }
   const sentPdf = pdfAtt, hadPdf = chatPdf; // pdf uploads: put back if the server didn't keep the message
   if (sentPdf) u.appendChild(pdfChip(sentPdf));
@@ -6610,7 +6700,7 @@ async function send() {
 
   const sent = { text: plan.typed, img, imgKind, pageOn, sel: !!selection, ink }; // unsend puts back what was typed, command and all
   // cite: this page can find quoted passages, so ask for numbered quotes
-  const reqBody = { conversationId: convId, message: text, page, site: normalizeMemorySite(info?.page?.url) || null, selection, image: img, model: prefs.model, web: webNow, cite: pageV7, actions: acting, pdf: sentPdf?.id, annotated: img && inkOn() ? true : undefined, resumable: true };
+  const reqBody = { conversationId: convId, message: text, page, site: normalizeMemorySite(info?.page?.url) || null, selection, image: img, model: prefs.model, web: webNow, cite: pageV7, actions: acting, pdf: sentPdf?.id, annotated: img && inkOn() ? true : undefined, resumable: true, ...(plan.goal && { goal: true }) };
   q.value = ''; autosize(); clearImg(); setPage(false);
   if (sentPdf) { setPdf(null); setChatPdf(true); }
   if (selection) selOff = true; // it's in the chat now; a new highlight brings the pill back
@@ -6642,17 +6732,17 @@ async function send() {
     say('That’s today’s limit');
   };
 
-  const doing = page ? 'Reading the page…' : reqBody.image ? (sent.imgKind === 'paste' ? 'Looking at your image…' : 'Looking at your screenshot…') : sentPdf || pdfInChat() ? 'Reading your PDF…' : 'Thinking…';
+  const doing = plan.goal ? 'Working on your goal…' : page ? 'Reading the page…' : reqBody.image ? (sent.imgKind === 'paste' ? 'Looking at your image…' : 'Looking at your screenshot…') : sentPdf || pdfInChat() ? 'Reading your PDF…' : 'Thinking…';
   const bot = addMsg('bot', `<span class="typing"><i></i><i></i><i></i></span><span class="think">${doing}</span>`);
   say(doing);
   const out = bot.querySelector('.body');
   const mine = ctrl = new AbortController();
-  const chat = activeChat = { session, signal: mine.signal, runId: null, seq: 0, terminal: false, retryUntil: 0, retryDelay: 0 };
+  const chat = activeChat = { session, signal: mine.signal, goal: !!plan.goal, runId: null, seq: 0, terminal: false, retryUntil: 0, retryDelay: 0 };
   const renderer = answerRenderer(out, () => !stale());
   const cancelled = () => stale() || mine.signal.aborted;
-  const run = acting ? actRun = { bot, chat, signal: mine.signal, cancelled, stale: () => cancelled() || run.over, all: false, asks: new Set(), actions: new Set(), over: false } : null;
+  const run = acting ? actRun = { bot, chat, signal: mine.signal, cancelled, stale: () => cancelled() || run.over, all: false, asks: new Set(), actions: new Set(), skippedClicks: new Set(), over: false } : null;
   $('#sendBtn').disabled = false; stopMode(true);
-  let acc = '', refused = false, named = false; // named: the server has the question (it sent the chat id)
+  let acc = '', refused = false, named = false, goalStatus; // named: the server has the question (it sent the chat id)
   let reconnecting = null;
   try {
     let r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session }, body: JSON.stringify(reqBody), signal: mine.signal });
@@ -6704,11 +6794,13 @@ async function send() {
       } else if (ev.t === 'note') actNote(bot, ev.v);
       else if (ev.t === 'done') {
         chat.terminal = true;
-        renderer.flush(); refused = 'refusal' in ev; finish(bot, out, ev, acc);
-        say(refused ? 'No answer this time' : 'Answer ready');
+        goalStatus = ev.goalStatus;
+        renderer.flush(); refused = 'refusal' in ev; finish(bot, out, ev, acc, plan.goal ? text : '');
+        say(refused ? 'No answer this time' : goalLabel(goalStatus) || 'Answer ready');
         return true;
       } else if (ev.t === 'err') {
         chat.terminal = true;
+        goalStatus = ev.goalStatus;
         if (ev.quota && cfg) { cfg.quota = ev.quota; renderQuota(); }
         if (!ev.conversationId) pdfBack();
         throw new Error(ev.v);
@@ -6732,7 +6824,7 @@ async function send() {
       r = next.response; attachment = next.attach;
     }
     renderer.flush();
-    if (!acc && !refused) out.innerHTML = '<i>(Nothing came back. Try asking again.)</i>';
+    if (!acc && !refused) out.innerHTML = goalStatus === 'incomplete' ? '<i>The goal paused before there was a final answer.</i>' : '<i>(Nothing came back. Try asking again.)</i>';
   } catch (e) {
     renderer.cancel();
     if (stale()) return;
@@ -6740,14 +6832,23 @@ async function send() {
     if (mine.signal.aborted && !named && gen === chatGen) return void unsend(); // stopped before the server had it: put it all back to send again
     if (mine.signal.aborted) { // you pressed stop
       out.innerHTML = acc ? md(acc) : '<span class="stp">Stopped</span>';
-      if (acc) { const m = el('div', 'meta', 'Stopped'); copyAct(m, acc); bot.appendChild(m); }
+      if (acc || plan.goal) {
+        const m = el('div', 'meta', plan.goal ? 'Goal paused' : 'Stopped');
+        if (acc) copyAct(m, acc);
+        if (plan.goal) continueGoal(m, text);
+        bot.appendChild(m);
+      }
       say('Stopped');
     } else { // what arrived stays as it was; only the last line says what went wrong
       const why = errText(e);
       bot.classList.add('err'); unanswered(bot, !!acc);
       out.innerHTML = acc ? md(acc) : '';
-      const followUp = run && named;
-      out.appendChild(el('p')).textContent = '⚠ ' + why + (followUp ? ' Check the page and send a follow-up to continue.' : '');
+      const pausedGoal = plan.goal && (named || goalStatus === 'incomplete');
+      const followUp = pausedGoal || (run && named);
+      out.appendChild(el('p')).textContent = '⚠ ' + why + (followUp && run ? ' Check the page and send a follow-up to continue.' : '');
+      if (pausedGoal) {
+        const status = el('div', 'meta', 'Goal paused'); continueGoal(status, text); bot.appendChild(status);
+      }
       if (!followUp) retry();
       say(why);
     }
@@ -6792,6 +6893,7 @@ function findCommand(name) {
 // A name only counts when a space, a line break or the end follows it and it is a command, so "/usr/bin" or
 // "/etc hosts" go as typed, and "//new" sends "/new".
 const CMD_RE = /^\/([a-z][\w-]{0,23})(?=\s|$)\s*/i;
+const commandInputHint = c => c.inputHint || `Type what goes in {input} after /${c.name}, then press Enter.`;
 function slashPlan(raw) {
   const typed = raw.trim();
   if (typed.startsWith('//')) return { typed, text: typed.slice(1) };
@@ -6803,7 +6905,8 @@ function slashPlan(raw) {
     if (why) return { typed, hint: why };
     if (c.mod && rest && !(c.mod === 'web' ? web : page)) { if (c.mod === 'web') web = true; else page = true; lead = true; s = rest; continue; }
     if (c.run) return lead ? { typed, hint: `Put /${c.name} at the start of the message.` } : { typed, run: c, rest };
-    if (c.needsInput && !rest) return { typed, fill: c, hint: `Type what goes in {input} after /${c.name}, then press Enter.` };
+    if (c.needsInput && !rest) return { typed, fill: c, hint: commandInputHint(c) };
+    if (c.goal) return { typed, text: rest, goal: true, web, page };
     if (!c.own && standalone && !rest && !img && !area) return { typed, hint: `Add a screenshot, or type or paste some text after /${c.name}.` };
     // built-ins send the page on a new chat, like the starters (send() leaves it out when there's a screenshot to work on)
     return { typed, cmd: c, input: rest, web, page, forcePage: !c.own && !standalone && !convId };
@@ -6934,7 +7037,7 @@ function slashPick(c, fill) {
   closeSlash();
   if (fill || (c.needsInput && !rest)) {
     setBox(`/${c.name} ${rest}`, c.name.length + 2);
-    if (!fill) slashHint(`Type what goes in {input} after /${c.name}, then press Enter.`);
+    if (!fill) slashHint(commandInputHint(c));
     return;
   }
   setBox(`/${c.name}` + (rest ? ' ' + rest : ''));

@@ -61,12 +61,12 @@ after(async () => {
 });
 
 test('redesign integration', { skip: !database && 'Set PAGEBOT_TEST_DATABASE_URL to run PostgreSQL integration tests.' }, async t => {
-  await t.test('the version is 25 and the homepage bookmark works out the half-window default', async () => {
-    assert.equal((await api('/health')).data.version, 25);
+  await t.test('the version is 26 and the homepage bookmark works out the half-window default', async () => {
+    assert.equal((await api('/health')).data.version, 26);
     const html = (await api('/', { token: null })).data;
     const href = /id="bm" href="([^"]+)"/.exec(html)[1].replaceAll('&amp;', '&').replaceAll('&#39;', "'").replaceAll('&quot;', '"');
     const code = decodeURIComponent(href.slice('javascript:'.length));
-    assert.match(code, /v:25\}/);
+    assert.match(code, /v:26\}/);
     assert.match(code, /P\.def=function\(\)\{/);
     assert.match(code, /Math\.round\(vw\*\.5\),360\),vw-32/);
     assert.match(code, /Math\.round\(vh\*\.8\),420\),vh-32/);

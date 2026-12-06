@@ -5,6 +5,7 @@ import { minify } from 'terser';
 import { createCatCompanion } from '../lib/cat-companion.js';
 import { createAsciiScene } from '../lib/ascii-scene.js';
 import { createAsciiPortrait } from '../lib/ascii-portrait.js';
+import { bookmarkletHref, compileBookmarklet } from '../lib/bookmarklet.js';
 
 test('legacy page helpers remain consistent while the active widget omits the retired Cat runtime', async () => {
   const source = createCatCompanion.toString();
@@ -14,6 +15,6 @@ test('legacy page helpers remain consistent while the active widget omits the re
   assert.ok(!widget.includes(source), 'the retired companion is not shipped in the active widget');
   assert.ok(widget.includes(createAsciiScene.toString()), 'the scene renderer is compiled from its tested shared source');
   assert.ok(widget.includes(createAsciiPortrait.toString()), 'the stationary portrait is compiled from its tested shared source');
-  const url = 'javascript:' + encodeURIComponent(bookmark.replaceAll('__ORIGIN__', 'https://pagebot.example.test').replaceAll('__VERSION__', '18').replace(/\n\s*/g, ''));
+  const url = bookmarkletHref(await compileBookmarklet(bookmark), 'https://pagebot.example.test', 26);
   assert.ok(url.length < 65536, `bookmark is ${url.length} bytes`);
 });

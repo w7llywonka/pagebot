@@ -95,34 +95,36 @@ P.refs=[];P.rm=new WeakMap();
 P.tx=function(s,n){return String(s||"").replace(/\s+/g," ").trim().slice(0,n||80);};
 P.vis=function(e){var l=e.labels&&e.labels[0];return !!(e.getClientRects().length&&getComputedStyle(e).visibility!=="hidden"||l&&l.getClientRects().length);};
 P.role=function(e){var t=e.tagName,y=(e.type||"").toLowerCase(),r=e.getAttribute("role")||"";
-return t==="SELECT"?"select":t==="TEXTAREA"||e.isContentEditable&&t!=="INPUT"?"textbox":t==="INPUT"?/^(checkbox|radio|file)$/.test(y)?y:/^(submit|button|reset|image)$/.test(y)?"button":"textbox":/^(button|link|checkbox|radio|switch)$/.test(r)?r:t==="A"?"link":"button";};
+return t==="SELECT"?"select":t==="TEXTAREA"||e.isContentEditable&&t!=="INPUT"?"textbox":t==="INPUT"?/^(checkbox|radio|file)$/.test(y)?y:/^(submit|button|reset|image)$/.test(y)?"button":"textbox":/^(button|link|checkbox|radio|switch|combobox|listbox|option|tab|menuitem|menuitemcheckbox|menuitemradio)$/.test(r)?r:t==="A"?"link":"button";};
 /* a <label>'s own words, without the dropdown options or fields inside it */
 P.lt=function(l){var c=l.cloneNode(true);[].forEach.call(c.querySelectorAll("select,textarea,input,script,style"),function(x){x.remove();});return c.textContent;};
+P.byId=function(e,id){var root=e.getRootNode?e.getRootNode():e.ownerDocument||D;return root.getElementById?root.getElementById(id):null;};
 P.lab=function(e){var a=e.getAttribute("aria-label"),b=e.getAttribute("aria-labelledby"),l=e.labels&&e.labels[0],m=e.querySelector&&e.querySelector("img[alt]"),f=/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName);
-if(!a&&b){b=D.getElementById(b.split(/\s+/)[0]);a=b&&b.textContent;}
+if(!a&&b){b=P.byId(e,b.split(/\s+/)[0]);a=b&&b.textContent;}
 return P.tx(a||l&&P.lt(l)||(f?/^(submit|button|reset)$/.test(e.type)&&e.value||e.placeholder||e.title||e.name:e.innerText||e.title||m&&m.alt)||!f&&e.getAttribute("href"));};
 /* protected fields, matched on everything that can name one: type, name, id, autocomplete, every label (aria-labelledby too), title, placeholder, and text drawn as dots */
 P.bad=function(e){var y=(e.type||"").toLowerCase(),b=e.getAttribute("aria-labelledby"),c,s;
 if(y==="file"){return "file";}
-if(!/^(textbox|select)$/.test(P.role(e))){return "";}
-b=b?b.split(/\s+/).map(function(i){var n=D.getElementById(i);return n?n.textContent:"";}).join(" "):"";
+if(!/^(textbox|select|combobox|listbox)$/.test(P.role(e))){return "";}
+b=b?b.split(/\s+/).map(function(i){var n=P.byId(e,i);return n?n.textContent:"";}).join(" "):"";
 s=[e.name,e.id,e.getAttribute("autocomplete"),e.getAttribute("aria-label"),b,e.placeholder,e.title,[].map.call(e.labels||[],function(l){return l.innerText;}).join(" ")].join(" ");
-try{c=getComputedStyle(e).webkitTextSecurity;}catch(x){}
+try{c=P.cs(e).webkitTextSecurity;}catch(x){}
 return y==="password"||c&&c!=="none"||/passw|passcode|\bpwd\b|one-time-code|\botp\b|\bpin\b|secret/i.test(s)?"password":/\bcc-|(?:^|[^a-z])cc[_ ]?(?:num|no\b|name|exp|cv|sec|csc|type|month|year|code|holder)|credit|debit|card.?(n(o|um)|code|ver|sec|exp|cvc|cvv|holder)|cvv|cvc|\bcsc\b|security.?code|expir|exp(iry)?.?(date|month|year)|mm\W{0,3}yy|(?:[\dx\u2022*#]{4}[ -]){3}[\dx\u2022*#]{4}/i.test(s)?"payment":"";};
 /* where a click would go. nav: this page is left for it (a link to another address, a form submit). tab: another site opens in a new tab or window.
    #links, same-site new tabs and plain buttons stay. A submit button's own formaction/formtarget/formmethod come first, and attributes are
    read with getAttribute, since a field named "target" or "action" shadows the form's properties (and e.formAction is the page's own address when there's no formaction). */
-P.go=function(e){var a=e.closest&&e.closest("a[href]"),f=e.form,t=e.tagName,y=(e.type||"").toLowerCase(),u,g,h,r={nav:"",tab:""},
+P.go=function(e){var t=e.tagName,y=(e.type||"").toLowerCase(),a=/^(A|AREA)$/i.test(t)&&(e.hasAttribute("href")||e.hasAttribute("xlink:href"))?e:e.closest&&e.closest("a[href]"),f=e.form,u,g,h,doc=e.ownerDocument||D,href=(doc.location||location).href,r={nav:"",tab:""},
 w=function(x){return x&&!/^_(self|top|parent)$/i.test(x);},
-far=function(x){try{return new URL(x,location.href).origin!==new URL(location.href).origin;}catch(z){return true;}};
-if(a){h=a.getAttribute("href")||"";u=typeof a.href==="string"?a.href:h;g=a.getAttribute("target");
-if(/^\s*#/.test(h)||u.indexOf("#")>0&&u.split("#")[0]===location.href.split("#")[0]){return r;}
+far=function(x){try{return new URL(x,href).origin!==new URL(href).origin;}catch(z){return true;}};
+if(a){h=a.getAttribute("href")||a.getAttribute("xlink:href")||"";u=typeof a.href==="string"?a.href:h;g=a.getAttribute("target");
+if(u===h){try{u=new URL(h,doc.baseURI||href).href;}catch(z){}}
+if(/^\s*#/.test(h)||u.indexOf("#")>0&&u.split("#")[0]===href.split("#")[0]){return r;}
 if(/^\s*javascript:/i.test(h)){if(!/^\s*javascript:\s*(void\s*\(?\s*0?\s*\)?\s*;?)?\s*$/i.test(h)){r.nav="javascript:";}return r;}
 if(a.hasAttribute("download")&&!far(u)){return r;}
 if(w(g)){if(far(u)){r.tab=u;}}else{r.nav=u;}
 return r;}
 if(f&&(t==="BUTTON"&&!/^(button|reset)$/.test(y)||t==="INPUT"&&/^(submit|image)$/.test(y))&&!/^dialog$/i.test(e.getAttribute("formmethod")||f.getAttribute("method")||"")){
-u=e.getAttribute("formaction")||f.getAttribute("action")||"";try{u=new URL(u,D.baseURI||location.href).href;}catch(z){u=location.href;}g=e.hasAttribute("formtarget")?e.getAttribute("formtarget"):f.getAttribute("target");
+u=e.getAttribute("formaction")||f.getAttribute("action")||"";try{u=new URL(u,doc.baseURI||href).href;}catch(z){u=href;}g=e.hasAttribute("formtarget")?e.getAttribute("formtarget"):f.getAttribute("target");
 if(w(g)){if(far(u)){r.tab=u;}}else{r.nav=u;}}
 return r;};
 P.on=function(e){return e.tagName==="INPUT"?e.checked:e.getAttribute("aria-checked")==="true";};
@@ -142,26 +144,50 @@ b=P.go(e);if(b.nav){x.nav=1;}else if(b.tab){x.tab=1;}
 o.push(x);}
 return {els:o,more:c.length-o.length};};
 /* one tool call; a refusal is {no:reason}. dry: check and describe it only */
-P.act=function(d){var n=d.name,i=d.input||{},e=P.refs[(i.ref|0)-1],r,b,g,h,o,v,t=String(i.text==null?"":i.text).slice(0,5000);
+P.act=function(d){var n=d.name,i=d.input||{},e=P.refs[(i.ref|0)-1],r,b,g,h,o,v,point,review,relatedGo,t=String(i.text==null?"":i.text).slice(0,5000);
 if(n==="els"){return P.els(i.query);}
 if(n==="hl"){r=[];b=0;[].concat(i.quotes||[]).slice(0,10).forEach(function(q){var f=0;try{f=P.find(String(q).slice(0,4000),b);}catch(x){}b+=f;r.push(f);});return {found:r};}
 if(n==="scroll"&&!i.ref){return {found:P.find(String(i.quote||"").slice(0,4000))};}
+if(n==="click"&&i.point){
+if(Number.isFinite(i.expiresAt)&&Date.now()>=i.expiresAt){return {no:"expired"};}
+point=P.pointTarget(i.point,i.view);if(!point.e){return point;}e=point.e;
+}
 if(!e||!e.isConnected||!P.vis(e)){return {no:"gone"};}
-r=P.role(e);b=P.bad(e);g=P.go(e);h={role:r,label:P.lab(e),nav:g.nav.slice(0,300)};
+r=point&&e.tagName!=="SELECT"&&P.rl(e)||P.role(e);b=P.bad(e);g=P.go(e);
+if(point){
+var related=[point.labelControl,point.link];
+for(var j=0;j<related.length;j++){
+if(!related[j]||related[j]===e){continue;}relatedGo=P.go(related[j]);
+if(relatedGo.nav||relatedGo.tab){
+if((g.nav||g.tab)&&(g.nav!==relatedGo.nav||g.tab!==relatedGo.tab)){return {no:"point"};}g=relatedGo;
+}
+}
+}
+h={role:r,label:P.lab(e)||(point&&P.nm(e,r)||""),nav:g.nav.slice(0,300)};
 if(g.tab){h.tab=g.tab.slice(0,300);}
 /* what the control itself says, when that isn't the label the model was shown (an aria-label can say "Cancel" on a "Pay now" button) */
-v=/^(button|link|switch|checkbox|radio)$/.test(r)&&P.tx(e.tagName==="INPUT"?/^(submit|button|reset)$/.test(e.type)&&e.value:e.innerText,60);
+v=/^(button|link|switch|checkbox|radio|option|tab|menuitem|menuitemcheckbox|menuitemradio|combobox)$/.test(r)&&P.tx(e.tagName==="INPUT"?/^(submit|button|reset)$/.test(e.type)&&e.value:e.innerText,60);
 if(v&&v.toLowerCase()!==h.label.toLowerCase()){h.text=v;}
 if(n==="scroll"){P.unmark();e.scrollIntoView({block:"center",behavior:"smooth"});P.ol=e;P.oo=e.style.outline;e.style.outline="3px solid rgba(255,190,0,.9)";return h;}
-if(b==="file"||b&&n!=="click"){return {no:b};}
+if(b==="file"||b&&(point||n!=="click")){return {no:b};}
 if(e.disabled||e.getAttribute("aria-disabled")==="true"||n==="fill"&&e.readOnly){return {no:"off"};}
 if(n==="fill"&&r!=="textbox"||n==="select"&&r!=="select"||n==="check"&&!/^(checkbox|radio|switch)$/.test(r)){return {no:"kind",role:r};}
 if(n==="check"&&r==="radio"&&i.checked===false){return {no:"radio"};}
 if(n==="select"){v=P.tx(i.option,300).toLowerCase();o=[].filter.call(e.options,function(x){return x.value===i.option||P.tx(x.text,300).toLowerCase()===v;})[0]||v&&[].filter.call(e.options,function(x){return P.tx(x.text,300).toLowerCase().indexOf(v)>=0;})[0];
 if(!o||o.disabled){return {no:"option",opts:[].slice.call(e.options,0,20).map(function(x){return P.tx(x.text,40);})};}h.option=P.tx(o.text);}
+if(point){
+h.ref=Number(P.rf(e).slice(4));
+review=P.pointReview(point,i.point,h,g);
+if(d.dry){h.review=review;}else if(i.review!==review){return {no:"changed"};}
+}
 if(d.dry){return h;}
 /* sure is 1 or the address that was approved: a link that changed where it goes since then asks again */
 if(n==="click"&&(h.nav||h.tab)&&!(d.sure===1||d.sure===(h.nav||h.tab))){return h.nav?{no:"nav",nav:h.nav}:{no:"tab",tab:h.tab};}
+if(point){
+if(Number.isFinite(i.expiresAt)&&Date.now()>=i.expiresAt){return {no:"expired"};}
+point.raw.dispatchEvent(new point.w.MouseEvent("click",{bubbles:true,cancelable:true,composed:true,view:point.w,clientX:point.x,clientY:point.y,button:0,detail:1}));
+return h;
+}
 if(e.scrollIntoView){e.scrollIntoView({block:"center"});}if(e.focus){e.focus();}
 if(n==="click"){e.click();return h;}
 if(n==="check"){if(P.on(e)!==(i.checked!==false)){e.click();}h.checked=P.on(e);return h;}
@@ -185,7 +211,7 @@ while((m=re.exec(c))){o+=m[3]?e.getAttribute(m[3])||"":(m[1]!=null?m[1]:m[2]).re
 return P.tx(o,200);};
 P.RL={A:"link",BUTTON:"button",TEXTAREA:"textbox",OPTION:"option",IMG:"img",SVG:"img",NAV:"navigation",MAIN:"main",HEADER:"banner",FOOTER:"contentinfo",ASIDE:"complementary",FORM:"form",UL:"list",OL:"list",LI:"listitem",TABLE:"table",TR:"row",TH:"columnheader",TD:"cell",DIALOG:"dialog",DETAILS:"group",SUMMARY:"button",FIELDSET:"group",IFRAME:"iframe",FRAME:"iframe",CANVAS:"canvas",VIDEO:"video",AUDIO:"audio",HR:"separator",PROGRESS:"progressbar",METER:"meter",ARTICLE:"article",H1:"heading",H2:"heading",H3:"heading",H4:"heading",H5:"heading",H6:"heading"};
 P.IA=/^(link|button|textbox|searchbox|combobox|listbox|checkbox|radio|switch|slider|spinbutton|option|tab|menuitem|menuitemcheckbox|menuitemradio|treeitem|generic)$/;
-P.AT=/^(button|textbox|searchbox|combobox|listbox|checkbox|radio|switch|slider|spinbutton|img|progressbar|meter|separator|option|menuitem|menuitemcheckbox|menuitemradio|canvas|video|audio)$/;
+P.AT=/^(button|textbox|searchbox|checkbox|radio|switch|slider|spinbutton|img|progressbar|meter|separator|option|menuitem|menuitemcheckbox|menuitemradio|canvas|video|audio)$/;
 P.NC=/^(button|link|heading|option|tab|menuitem|menuitemcheckbox|menuitemradio|treeitem|cell|columnheader|rowheader|checkbox|radio|switch|generic|tooltip)$/;
 P.rl=function(e){var r=(e.getAttribute("role")||"").trim().split(/\s+/)[0],t=e.tagName.toUpperCase(),y=(e.type||"").toLowerCase();
 if(r&&r!=="presentation"&&r!=="none"){return r;}
@@ -231,6 +257,39 @@ while(e){if(e.shadowRoot&&(f=e.shadowRoot.elementFromPoint(x,y))&&f!==e&&e.shado
 if(/^I?FRAME$/.test(e.tagName)){try{f=e.contentDocument;}catch(z){f=null;}if(f&&f.documentElement){b=e.getBoundingClientRect();c=P.cs(e);x-=b.left+e.clientLeft+(parseFloat(c.paddingLeft)||0);y-=b.top+e.clientTop+(parseFloat(c.paddingTop)||0);d=f;w=f.defaultView;f=d.elementFromPoint(x,y);if(f){e=f;continue;}}}
 break;}
 return e?{e:e,x:x,y:y,w:w}:null;};
+/* Resolve a screenshot point in its original document and viewport and review its control before clicking. */
+P.documentId=Date.now().toString(36)+Math.random().toString(36).slice(2);
+P.pointTarget=function(point,view){
+if(!view||view.documentId!==P.documentId||view.w!==W.innerWidth||view.h!==W.innerHeight||view.sx!==W.scrollX||view.sy!==W.scrollY){return {no:"stale"};}
+if(!Number.isFinite(point.x)||!Number.isFinite(point.y)||point.x<0||point.y<0||point.x>=view.w||point.y>=view.h){return {no:"point"};}
+var hit=P.at(point.x,point.y),control,visual,bad;
+if(!hit||/^(IFRAME|FRAME)$/.test(hit.e.tagName)){return {no:"point"};}
+for(var e=hit.e;e&&e.nodeType===1;e=e.assignedSlot||e.parentElement||e.getRootNode().host){
+var tag=e.tagName.toUpperCase(),role=P.rl(e);
+if(e.inert||e.getAttribute("aria-disabled")==="true"||e.matches(":disabled")){return {no:"off"};}
+if((e.isContentEditable||/^(combobox|listbox)$/.test(role))&&(bad=P.bad(e))){return {no:bad};}
+if(/^(A|AREA)$/.test(tag)&&(e.hasAttribute("href")||e.hasAttribute("xlink:href"))){
+if(!hit.link){hit.link=e;}if(!control){control=e;}
+}
+if(tag==="LABEL"&&e.control){
+bad=P.bad(e.control);if(bad){return {no:bad};}if(e.control.matches(":disabled")){return {no:"off"};}
+if(hit.labelControl&&hit.labelControl!==e.control){return {no:"point"};}
+hit.labelControl=e.control;if(!control){control=e;}
+}
+if(!control){
+if(tag==="OPTION"&&e.closest("select")){return {no:P.bad(e.closest("select"))||"point"};}
+if(role&&role!=="generic"&&P.IA.test(role)||e.hasAttribute("aria-haspopup")){control=e;}
+}
+if(!visual&&(/^(IMG|CANVAS|VIDEO)$/.test(tag)||typeof e.onclick==="function"||P.cs(e).cursor==="pointer")){visual=e;}
+}
+hit.raw=hit.e;hit.e=control||visual;
+return hit.e?hit:{no:"point"};
+};
+P.pointReview=function(hit,point,info,go){
+var e=hit.e,box=e.getBoundingClientRect(),link=hit.link;
+return JSON.stringify([P.documentId,point.x,point.y,hit.x,hit.y,info.ref,P.rf(hit.raw),hit.labelControl?P.rf(hit.labelControl):"",info.role,info.label,info.text||"",box.left,box.top,box.width,box.height,
+go.nav,go.tab,link&&P.rf(link),link&&(link.getAttribute("href")||link.getAttribute("xlink:href")),link&&link.getAttribute("target")]);
+};
 /* one walk of the page for read_page ("tree"), find ("seek": candidates in o.c) and get_page_text ("text") */
 P.walk=function(o,root){var vw=W.innerWidth,vh=W.innerHeight,out=o.out=[],n=0,all=o.f==="all",ia=o.f==="interactive",tree=o.mode==="tree",seek=o.mode==="seek",k=0,x;o.c=[];
 function put(s){if(o.cut){return;}if(n+s.length+1>o.max){o.cut=1;return;}out.push(s);n+=s.length+1;}
@@ -272,8 +331,8 @@ if(seek){own={e:e,role:role,nm:nm,t:"",inter:inter,ov:ov,spec:spec,i:o.c.length}
 else{put(pad(d)+role+(nm?" "+JSON.stringify(nm):"")+" ["+P.rf(e)+"]"+(x=P.sx(e,role),x.length?" "+x.join(" "):"")+(spec?" ["+spec+"]":"")+(mm?" ["+mm+"]":""));}
 dd=d+1;}else{dd=d;if(seek){own={e:e,role:"",nm:"",t:"",ov:ov,lazy:1};}}
 if(t==="SELECT"){if(tree&&!ia&&!P.bad(e)){for(i=0;i<e.options.length&&i<20;i++){x=e.options[i];put(pad(dd)+"option "+JSON.stringify(P.tx(x.text,60))+(x.selected?" selected":""));}if(e.options.length>20){put(pad(dd)+"("+(e.options.length-20)+" more options)");}}return;}
-if(P.AT.test(role)||spec&&!fd){return;}
-nt=nt||show&&P.NC.test(role);
+if(P.AT.test(role)||spec&&!fd||/^(combobox|listbox)$/.test(role)&&P.bad(e)){return;}
+nt=nt||show&&(P.NC.test(role)||role==="combobox");
 if(fd){l=e.getBoundingClientRect();go(fd.body,dd,ox+l.left+e.clientLeft+(parseFloat(cs.paddingLeft)||0),oy+l.top+e.clientTop+(parseFloat(cs.paddingTop)||0),m,nt,null);return;}
 if(!nt&&(!tree||!ov||all)){x=P.ps(e,"before");if(x){said(x,dd,mm,own);}}
 go(e,dd,ox,oy,m,nt,own);
@@ -314,7 +373,7 @@ P.catMake=function(e,t){var i=e.defaultView,a=e.createElement("canvas"),n=e.crea
 P.cat=function(o){o=o||{};if(o.epoch>0){if(o.epoch<(P.catEpoch||0)||o.epoch===P.catEpoch&&o.serial<(P.catSerial||0)){return {on:!!P.catPeer,stale:true};}P.catEpoch=o.epoch;P.catSerial=o.serial||0;}if(P.open===0&&o.on){return {on:false};}if(o.on!==true){if(P.catPeer){P.catPeer.destroy();P.catPeer=null;}return {on:false};}if(!P.catPeer){P.catPeer=P.catMake(D,{visible:false});}P.catPeer.update({follow:o.follow!==false,react:o.react!==false,calm:o.calm===true,visible:o.visible!==false,size:o.size,mood:o.mood,art:o.art});return {on:true,ready:P.catPeer.element.dataset.portrait==='true'};};
 P.tool=function(n,i){var e;
 if(n==="cat"){return P.cat(i);}
-if(n==="view"){return {w:W.innerWidth,h:W.innerHeight,dpr:W.devicePixelRatio||1,sx:W.scrollX,sy:W.scrollY};}
+if(n==="view"){e={w:W.innerWidth,h:W.innerHeight,dpr:W.devicePixelRatio||1,sx:W.scrollX,sy:W.scrollY};if(i.visual===true){e.documentId=P.documentId;}return e;}
 if(n==="read_page"){if(i.ref){e=P.el(i.ref);if(!e){return {error:P.gone};}}return P.read(e,i.filter,i.depth);}
 if(n==="find"){return P.seek(String(i.query||""));}
 if(n==="get_page_text"){return {url:location.href,title:D.title,text:P.text()};}

@@ -17,7 +17,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-const RESERVED = ['summarize', 'keypoints', 'simple', 'new', 'web', 'page', 'screenshot', 'region', 'settings', 'help', 'history', 'pdf', 'actions'];
+const RESERVED = ['summarize', 'keypoints', 'simple', 'new', 'web', 'page', 'screenshot', 'region', 'settings', 'help', 'history', 'pdf', 'actions', 'goal'];
 const cmd = (name, prompt, starter = false) => ({ name, prompt, starter, updatedAt: '2026-01-01T00:00:00.000Z' });
 const TLDR = cmd('tldr', 'Give me a TL;DR in three bullets.');
 const TRANSLATE = cmd('translate', 'Translate the highlighted text into {input}.');
@@ -89,8 +89,12 @@ async function fixture(t, { standalone = false, commands = [], allowWeb = true, 
     if (url.pathname === '/api/chat') {
       const gate = state.chatGate;
       if (gate) { state.chatGate = null; gate.started?.resolve(); await gate.promise; }
-      return route.fulfill({ contentType: 'application/x-ndjson', body: [{ t: 'd', v: 'A helpful answer.' }, finalEvent].map(e => JSON.stringify(e)).join('\n') + '\n' }).catch(() => {});
+      const events = state.chatEvents?.(request.postDataJSON()) || [{ t: 'd', v: 'A helpful answer.' }, finalEvent];
+      return route.fulfill({ contentType: 'application/x-ndjson', body: events.map(e => JSON.stringify(e)).join('\n') + '\n' }).catch(() => {});
     }
+    if (state.history && url.pathname === '/api/chats') return json({ chats: [state.history.chat], next: null });
+    if (state.history && url.pathname === `/api/chats/${state.history.chat.id}`) return json(state.history);
+    if (url.pathname === '/api/chat/runs/goal-reconnect/stop') return json({ ok: true });
     state.errors.push(`Unexpected request: ${request.method()} ${url.pathname}`);
     return route.fulfill({ status: 404, body: 'Unexpected test request' });
   });
@@ -117,7 +121,7 @@ browserTest('typing / lists your commands and the built-ins, and the keys drive 
   await f.menu.waitFor();
   const all = await f.options();
   assert.deepEqual(all.slice(0, 4), ['/tldr', '/translate', '/summarize', '/keypoints']);
-  for (const name of ['/simple', '/new', '/web', '/page', '/screenshot', '/region', '/settings', '/help']) assert.ok(all.includes(name), name);
+  for (const name of ['/simple', '/goal', '/new', '/web', '/page', '/screenshot', '/region', '/settings', '/help']) assert.ok(all.includes(name), name);
   assert.deepEqual(await f.frame.locator('#slashMenu .mh').allTextContents(), ['Your commands', 'Built in']);
   assert.equal(await f.frame.locator('#slashMenu [role=option]:has(b:text-is("/translate")) .ar').isVisible(), true, 'a command with {input} says it takes text');
   assert.equal(await f.frame.locator('#slashMenu [role=option]:has(b:text-is("/tldr")) .ar').isVisible(), false);
@@ -236,6 +240,132 @@ browserTest('names nobody saved, paths and // go as typed, and /help with words 
   await f.menu.waitFor();
   assert.equal(await f.q.inputValue(), '/');
   assert.ok((await f.options()).length >= 11);
+});
+
+browserTest('/goal sends one goal, shows its progress and prepares a follow-up for a paused goal', async t => {
+  const f = await fixture(t);
+  const objective = 'Find three ceramic mugs under $20 and summarize the differences.';
+  const note = 'I found two mugs. I’m checking one more listing.';
+  f.state.chatEvents = body => body.goal ? [
+    { t: 'id', conversationId: 42, runId: 'goal-run', seq: 1 },
+    { t: 'note', v: note, seq: 2 },
+    { t: 'd', v: body.conversationId ? 'I found three matching mugs.' : 'The third listing would not load.', seq: 3 },
+    { ...finalEvent, goalStatus: body.conversationId ? 'complete' : 'incomplete', seq: 4 },
+  ] : null;
+
+  await f.q.fill('/go');
+  const row = f.menu.getByRole('option', { name: /\/goal/ });
+  await row.click();
+  assert.equal(await f.q.inputValue(), '/goal ');
+  assert.match(await f.menu.innerText(), /Describe your goal after \/goal/);
+  assert.equal(f.chats().length, 0);
+  await f.q.press('Enter');
+  assert.match(await f.menu.innerText(), /Describe your goal after \/goal/);
+  assert.equal(f.chats().length, 0);
+
+  await f.frame.locator('#pagePill').click();
+  await f.q.fill(`/web /goal ${objective}`);
+  await f.q.press('Enter');
+  await f.answered(1);
+  const { message, goal, resumable, web, page, actions } = f.chats()[0].body;
+  assert.deepEqual({ message, goal, resumable, web, page, actions }, { message: objective, goal: true, resumable: true, web: true, page: null, actions: false });
+  assert.equal(await f.frame.locator('.msg.user .ctag').textContent(), '/goal');
+  assert.equal(await f.frame.locator('.msg.bot .anote').textContent(), note);
+  assert.match(await f.frame.locator('.msg.bot .meta').innerText(), /Goal paused/);
+
+  const continueButton = f.frame.getByRole('button', { name: 'Continue goal', exact: true });
+  await f.q.fill('Keep this draft');
+  await continueButton.click();
+  assert.equal(await f.q.inputValue(), 'Keep this draft');
+  await f.q.fill('');
+  await continueButton.click();
+  assert.equal(await f.q.inputValue(), `/goal ${objective}`);
+  assert.equal(f.chats().length, 1);
+  await f.q.press('Enter');
+  await f.answered(2);
+  assert.equal(f.chats()[1].body.conversationId, 42);
+  assert.equal(f.chats()[1].body.goal, true);
+  assert.equal(f.chats()[1].body.web, false);
+  assert.match(await f.frame.locator('.msg.bot .meta').last().innerText(), /Goal complete/);
+
+  await f.q.fill('Which one costs the least?');
+  await f.q.press('Enter');
+  await f.answered(3);
+  assert.equal(f.chats()[2].body.message, 'Which one costs the least?');
+  assert.equal('goal' in f.chats()[2].body, false);
+
+  const at = new Date().toISOString();
+  f.state.history = { chat: { id: 41, title: objective, createdAt: at, updatedAt: at }, messages: [
+    { role: 'user', text: objective, goal: true, at },
+    { role: 'assistant', text: 'The third listing would not load.', model: 'Haiku', goalStatus: 'incomplete', at },
+  ] };
+  await f.frame.locator('#histBtn').click();
+  await f.frame.locator('#histList .hopen').click();
+  await f.frame.locator('#hist').waitFor({ state: 'hidden' });
+  assert.equal(await f.frame.locator('.msg.user .ctag').textContent(), '/goal');
+  assert.match(await f.frame.locator('.msg.bot .meta').innerText(), /Goal paused/);
+  await continueButton.click();
+  assert.equal(await f.q.inputValue(), `/goal ${objective}`);
+  assert.equal(f.chats().length, 3);
+
+  f.state.chatEvents = () => [
+    { t: 'id', conversationId: 41, runId: 'goal-error', seq: 1 },
+    { t: 'd', v: 'I checked the existing list.', seq: 2 },
+    { t: 'err', conversationId: 41, goalStatus: 'incomplete', v: 'The model connection was interrupted.', seq: 3 },
+  ];
+  await f.q.press('Enter');
+  const failed = f.frame.locator('.msg.bot.err');
+  await failed.getByRole('button', { name: 'Continue goal' }).waitFor();
+  assert.match(await failed.innerText(), /I checked the existing list.*The model connection was interrupted.*Goal paused/s);
+  assert.equal(await failed.getByRole('button', { name: 'Try again' }).count(), 0);
+  assert.equal(f.chats()[3].body.conversationId, 41);
+});
+
+browserTest('a running goal can reconnect after a minute and Stop leaves the original goal ready to continue', async t => {
+  const f = await fixture(t);
+  await f.page.clock.install();
+  await f.frame.evaluate(() => {
+    const real = window.fetch, encoder = new TextEncoder();
+    let started;
+    window.__goalRequests = { posts: 0, attaches: 0 };
+    const response = (first, signal) => Promise.resolve(new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(encoder.encode(JSON.stringify(first) + '\n'));
+      signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+      window.__loseConnection = () => controller.error(new Error('Fixture disconnected'));
+    } }), { headers: { 'Content-Type': 'application/x-ndjson' } }));
+    window.fetch = (url, opts) => {
+      if (url === '/api/chat') {
+        window.__goalRequests.posts++;
+        return response({ t: 'id', runId: 'goal-reconnect', conversationId: 42, seq: 1 }, opts.signal);
+      }
+      if (url === '/api/chat/runs/goal-reconnect?after=1') {
+        window.__goalRequests.attaches++;
+        started ??= Date.now();
+        if (Date.now() - started < 60_000) return Promise.resolve(new Response('', { status: 503 }));
+        return response({ t: 'note', v: 'Connected to the same goal.', seq: 2 }, opts.signal);
+      }
+      return real(url, opts);
+    };
+  });
+
+  const typed = '/goal Compare the ceramic mugs by size.';
+  await f.q.fill(typed);
+  await f.q.press('Enter');
+  await f.frame.waitForFunction(() => !!window.__loseConnection);
+  await f.frame.evaluate(() => window.__loseConnection());
+  await f.frame.waitForFunction(() => window.__goalRequests.attaches >= 1);
+  await f.page.clock.fastForward(65_000);
+  await f.frame.getByText('Connected to the same goal.', { exact: true }).waitFor();
+  assert.equal(await f.frame.evaluate(() => window.__goalRequests.posts), 1);
+
+  const stopRequest = f.page.waitForRequest(r => new URL(r.url()).pathname === '/api/chat/runs/goal-reconnect/stop');
+  await f.frame.getByRole('button', { name: 'Stop', exact: true }).click();
+  assert.equal((await stopRequest).method(), 'POST');
+  await f.frame.locator('.msg.bot .stp').waitFor();
+  assert.match(await f.frame.locator('.msg.bot .meta').innerText(), /Goal paused/);
+  await f.frame.getByRole('button', { name: 'Continue goal', exact: true }).click();
+  assert.equal(await f.q.inputValue(), typed);
+  assert.equal(await f.frame.evaluate(() => window.__goalRequests.posts), 1);
 });
 
 browserTest('/new starts a new chat, even mid-answer, and keeps the rest of the line', async t => {

@@ -18,10 +18,10 @@
   "dependencies": {
     "express": "^5.1.0",
     "pg": "^8.13.0",
-    "undici": "^6.29.2"
+    "undici": "^6.29.2",
+    "terser": "^5.51.4"
   },
   "devDependencies": {
-    "playwright": "^1.65.2",
-    "terser": "^5.51.4"
+    "playwright": "^1.65.2"
   }
 }

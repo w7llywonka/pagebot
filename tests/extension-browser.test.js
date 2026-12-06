@@ -161,6 +161,80 @@ browserTest('packaged page tools preserve long text and protected fields in a st
   assert.equal(denied.no, 'password'); assert.equal(await page.locator('#password').inputValue(), 'private-password');
 });
 
+browserTest('packaged visual clicks review the hit control and refuse stale, changed, or protected targets', async t => {
+  const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.goto(origin + '/host');
+  await page.evaluate(tools);
+  const observed = await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', `
+      <button id="menu" type="button" aria-haspopup="listbox" aria-label="Choose a color">
+        <svg width="24" height="20"><rect id="menu-icon" width="24" height="20"></rect></svg>
+      </button>
+      <div role="listbox" id="options" hidden><div role="option" id="purple" tabindex="0">Purple</div></div>
+      <canvas id="drawing" aria-label="Drawing" width="160" height="70"></canvas>
+      <a id="dest" href="https://other.example.test/path">Next page</a>
+      <a id="shadow-dest" href="https://other.example.test/shadow"><span id="shadow-link-host"></span></a>
+      <label for="file" style="display:block"><span id="file-label" role="button">Choose a file</span></label>
+      <iframe id="foreign" sandbox srcdoc="<button>Inside a restricted frame</button>" title="Restricted content" style="display:block;height:40px"></iframe>`);
+    const helper = globalThis.__pagebotExtensionTools;
+    const byId = id => document.getElementById(id);
+    const menu = byId('menu'), options = byId('options'), purple = byId('purple'), drawing = byId('drawing'), link = byId('dest');
+    const clicks = [];
+    menu.addEventListener('click', e => { clicks.push(e.target.id); options.hidden = false; });
+    purple.addEventListener('click', () => { purple.setAttribute('aria-selected', 'true'); });
+    drawing.addEventListener('click', e => { clicks.push([e.clientX, e.clientY]); });
+    link.addEventListener('click', e => { e.preventDefault(); clicks.push('navigation'); });
+    const shadow = byId('shadow-link-host').attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<span role="button">Shadow control</span>';
+    const target = node => {
+      const rect = node.getBoundingClientRect();
+      return { point: { x: Math.ceil(rect.left) + 4, y: Math.ceil(rect.top) + 4 }, view: helper.tool('view', { visual: true }) };
+    };
+    const act = (input, extra) => helper.act({ name: 'click', input, ...extra });
+
+    const button = target(byId('menu-icon')), review = act(button, { dry: 1 });
+    const missing = act(button);
+    const opened = act({ ...button, review: review.review });
+    const choice = target(purple), reviewedChoice = act(choice, { dry: 1 });
+    act({ ...choice, review: reviewedChoice.review });
+
+    const picture = target(drawing), reviewedPicture = act(picture, { dry: 1 });
+    act({ ...picture, review: reviewedPicture.review });
+    const mismatchedPoint = act({ ...picture, point: { ...picture.point, x: picture.point.x + 1 }, review: reviewedPicture.review });
+    const outdated = act({ ...picture, view: { ...picture.view, sx: picture.view.sx + 1 } }, { dry: 1 });
+    const expired = act({ ...picture, review: reviewedPicture.review, expiresAt: Date.now() - 1 });
+    const protectedLabel = act(target(byId('file-label')), { dry: 1 });
+    const restrictedFrame = act(target(byId('foreign')), { dry: 1 });
+
+    const navigation = target(link), reviewedNavigation = act(navigation, { dry: 1 });
+    const needsApproval = act({ ...navigation, review: reviewedNavigation.review });
+    link.textContent = 'Changed destination';
+    const changed = act({ ...navigation, review: reviewedNavigation.review }, { sure: reviewedNavigation.nav });
+    const shadowLink = target(shadow.firstElementChild), reviewedShadow = act(shadowLink, { dry: 1 });
+    const shadowNeedsApproval = act({ ...shadowLink, review: reviewedShadow.review });
+    return { review, missing, opened, reviewedChoice, selected: purple.getAttribute('aria-selected'), clicks, picture: picture.point,
+      mismatchedPoint, outdated, expired, protectedLabel, restrictedFrame, needsApproval, shadowNeedsApproval, changed };
+  });
+  assert.equal(observed.review.label, 'Choose a color');
+  assert.ok(Number.isSafeInteger(observed.review.ref));
+  assert.deepEqual(observed.missing, { no: 'changed' });
+  assert.equal(observed.opened.ref, observed.review.ref);
+  assert.equal(observed.reviewedChoice.role, 'option');
+  assert.equal(observed.reviewedChoice.label, 'Purple');
+  assert.equal(observed.selected, 'true');
+  assert.deepEqual(observed.clicks, ['menu-icon', [observed.picture.x, observed.picture.y]]);
+  assert.deepEqual(observed.mismatchedPoint, { no: 'changed' });
+  assert.deepEqual(observed.outdated, { no: 'stale' });
+  assert.deepEqual(observed.expired, { no: 'expired' });
+  assert.deepEqual(observed.protectedLabel, { no: 'file' });
+  assert.deepEqual(observed.restrictedFrame, { no: 'point' });
+  assert.deepEqual(observed.needsApproval, { no: 'nav', nav: 'https://other.example.test/path' });
+  assert.deepEqual(observed.shadowNeedsApproval, { no: 'nav', nav: 'https://other.example.test/shadow' });
+  assert.deepEqual(observed.changed, { no: 'changed' });
+});
+
 browserTest('packaged panel and extension widget use page context and screenshot bridge without a screen picker', async t => {
   const f = await fixture(t, { theme: 'clear' });
   assert.equal(await f.frame.locator('#minBtn').isVisible(), false);
