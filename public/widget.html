@@ -1580,7 +1580,7 @@ header{background:var(--panel);border:0;box-shadow:none;gap:2px;padding-inline:2
 :root:not([data-theme=clear]) body:not(.standalone):not(.expanded) #wallpaper::after{background:linear-gradient(to bottom,color-mix(in srgb,var(--bg) 16%,transparent),color-mix(in srgb,var(--bg) 45%,transparent) 55%,color-mix(in srgb,var(--bg) 60%,transparent))}
 :root:not([data-theme=clear]) body:not(.standalone):not(.expanded) :is(#log,#composer){background:transparent}
 :root:not([data-theme=clear]) body:not(.standalone):not(.expanded) .empty{position:relative;isolation:isolate}
-:root:not([data-theme=clear]) body:not(.standalone):not(.expanded) .empty::before{content:"";position:absolute;inset:-14px -8px;z-index:-1;pointer-events:none;border-radius:16px;background:color-mix(in srgb,var(--bg) 97%,transparent)}
+:root:not([data-theme=clear]):not([data-theme=galaxy][data-wallpaper=galaxy]) body:not(.standalone):not(.expanded) .empty::before{content:"";position:absolute;inset:-14px -8px;z-index:-1;pointer-events:none;border-radius:16px;background:color-mix(in srgb,var(--bg) 97%,transparent)}
 :root[data-theme=galaxy] #wallpaper::after{background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg) 4%,transparent) 32%,var(--bg) 58%)}
 :root[data-theme=galaxy] body:not(.standalone):not(.expanded) #wallpaper::after{background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg) 12%,transparent) 55%,color-mix(in srgb,var(--bg) 60%,transparent))}
 :root[data-wallpaper=portrait] #wallpaper::before{background:color-mix(in srgb,var(--bg) calc(var(--wall-dim) * 35%),transparent)}
@@ -1599,6 +1599,9 @@ header{background:var(--panel);border:0;box-shadow:none;gap:2px;padding-inline:2
 .starters button:hover{background:var(--tint);transform:none;border-bottom:1px solid var(--line);padding-inline:10px}
 .starters .ico{display:none}.starters .starter-name{font-size:calc(13px * var(--text-scale));font-weight:550}.starters .starter-desc{display:none}
 .empty.snug{padding-block:4px;background:var(--bg)}
+/* Keep the galaxy visible behind the greeting, with contrast directly around the lettering. */
+:root[data-theme=galaxy][data-wallpaper=galaxy] .empty{background:transparent;text-shadow:0 0 2px #0d0b15,0 1px 4px #0d0b15}
+:root[data-theme=galaxy][data-wallpaper=galaxy] .starters button{text-shadow:inherit}
 .empty.snug .starters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border:0;margin-top:8px}
 .empty.snug .starters button{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
 .empty.snug .hello .buddy{display:none}
