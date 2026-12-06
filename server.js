@@ -32,7 +32,7 @@ const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
 // An optional extra model runs on OpenRouter credits when its key is configured.
 const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY || '';
 const INTERRUPTED = 'This part of the response was interrupted before it finished.'; // a progress note standing in for unfinished work
-// both models think by default and thinking counts toward max_tokens; low effort keeps chat replies quick
+// Presets can specify their own effort. Reasoning counts toward the answer's token limit.
 const EFFORT = ['low', 'medium', 'high', 'xhigh', 'max'].includes(process.env.EFFORT) ? process.env.EFFORT : 'low';
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 const BUDGET = Number(process.env.TOKEN_BUDGET) || 200_000_000;
@@ -1723,6 +1723,7 @@ async function chat(req, res) {
   }
   if (modelLocked(modelKey, u)) modelKey = defaultModelFor(u);
   const m = MODELS[modelKey];
+  const effort = m.effort || EFFORT;
   const goal = b.goal === true ? createGoal() : null;
   const sol = SOL_MODEL.test(m.id);
   if (m.openai && !OPENAI_KEY) return res.status(503).json({error:u ? 'This model is not configured yet. Ask the owner to enable OpenAI.' : 'Set OPENAI_API_KEY to use Terra and other OpenAI models.'});
@@ -1870,7 +1871,7 @@ async function chat(req, res) {
     await pool.query('UPDATE conversations SET memory_site=$2 WHERE id=$1', [convId, site || '']);
   }
 
-  const params = { model: m.id, max_tokens: maxTokens, system, messages, output_config: { effort: m.effort || EFFORT } };
+  const params = { model: m.id, max_tokens: maxTokens, system, messages, output_config: { effort } };
   const compactContext = goal || extended ? createActionContext(messages, ACT_SHOT_TOKENS) : null;
   if (web || acting) params.tools = [...(web ? [{ type: m.search, name: 'web_search', max_uses: limits.maxSearches }] : []), ...(acting ? ACT_TOOLS : [])];
   if (extended) params.tools.push(PAGE_ACTION_BATCH);
@@ -1988,7 +1989,7 @@ async function chat(req, res) {
       stream = new AbortController(); // so stream.abort() above stops it too
       final = await askRouter({
         model: m.id, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, ...messages],
-        reasoning: { effort: m.pageActions && EFFORT === 'max' ? 'xhigh' : EFFORT, exclude: true },
+        reasoning: { effort, exclude: true },
         ...(web && { tools: [{ type: 'openrouter:web_search', parameters: { max_uses: limits.maxSearches } }], max_tool_calls: limits.maxSearches }),
       }, stream.signal, rs, t => { reply += t; out({ t: 'd', v: t }); });
       addRouterUsage(tot, rs.usage || { prompt_tokens: promptEst, completion_tokens: Math.ceil(reply.length / 3) }, m.id);
@@ -2144,7 +2145,7 @@ async function chat(req, res) {
   }
   out({
     t: 'done', conversationId: convId, usage: u ? (q0 ? { pct: pctOfAnswer(spentNow, q0.limit) } : {}) : { in: tot.in, out: tot.out, usd: tot.usd }, stop: final?.stop_reason,
-    model: m.effort || viaRouterResponses ? m.label : modelLabel(final?.model || m.id), fallback: !!routerChat && !!final?.model && final.model !== m.id,
+    model: viaRouterResponses || (m.openai && m.effort) ? m.label : modelLabel(final?.model || m.id), fallback: !!routerChat && !!final?.model && final.model !== m.id,
     searches: tot.searches, sources: [...sources].slice(0, 8).map(([url, title]) => ({ url, title })),
     ...(cites.length && !refused && { quotes, cites, ...(pdfPages.length && { pdfPages: Array.from(quotes, (_, i) => pdfPages[i] || null) }) }),
     ...(refused && { refusal: final.stop_details?.category || null }),

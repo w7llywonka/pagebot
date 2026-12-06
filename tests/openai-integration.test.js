@@ -173,7 +173,7 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     });
     assert.ok(!JSON.stringify(boot).includes('local-router-fixture-only'));
   });
-  await t.test('Muse uses Responses for page actions and keeps regular Chat Completions', async () => {
+  await t.test('Muse uses high reasoning for Responses page actions and regular Chat Completions', async () => {
     const base = await startApp(db.options.connectionString, undefined, {
       OPENAI_API_KEY: '', OPENROUTER_API_KEY: 'local-router-fixture-only', OPENROUTER_MODEL: '', EFFORT: 'max',
     });
@@ -214,7 +214,7 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     const requests = calls.slice(start);
     assert.equal(requests.length, 4);
     assert.ok(requests.every(r => r.url === '/router-responses' && r.auth === 'Bearer local-router-fixture-only' &&
-      r.body.model === model && r.body.reasoning.effort === 'xhigh'));
+      r.body.model === model && r.body.reasoning.effort === 'high'));
     assert.ok(requests[0].body.tools.some(t => t.name === 'browser_batch'));
     assert.ok(requests[0].body.input.some(item => item.content?.some(part => part.image_url === initialImage)));
     assert.equal(requests[1].body.max_tool_calls, requests[0].body.max_tool_calls - 1);
@@ -237,7 +237,23 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     assert.equal(regular.done?.model, 'Muse Spark 1.3');
     assert.equal(regular.done.usage.usd, 0.0003);
     assert.equal(calls.at(-1).url, '/router');
+    assert.equal(calls.at(-1).body.reasoning.effort, 'high');
     assert.equal(calls.at(-1).body.messages.at(-1).content[0].image_url.url, initialImage);
+  });
+  await t.test('Luna and custom OpenRouter IDs use the configured global reasoning effort', async () => {
+    const model = 'meta/custom-router-fixture';
+    const base = await startApp(db.options.connectionString, undefined, {
+      OPENROUTER_API_KEY: 'local-router-fixture-only', OPENROUTER_MODEL: model, EFFORT: 'medium',
+    });
+    const regular = await chat({ model: 'openrouter' }, { base });
+    assert.ok(regular.done, JSON.stringify(regular));
+    const request = calls.at(-1);
+    assert.equal(request.url, '/router');
+    assert.equal(request.body.model, model);
+    assert.equal(request.body.reasoning.effort, 'medium');
+    const luna = await chat({ model: 'openai' }, { base });
+    assert.equal(luna.done?.model, 'GPT-6 Luna', JSON.stringify(luna));
+    assert.equal(calls.at(-1).body.reasoning.effort, 'medium');
   });
   await t.test('Sol requires a grant and its daily caps apply independently of other models', async () => {
     const { rows: [member] } = await db.query("INSERT INTO users(username,password_hash,status) VALUES('sol-user','x','trusted') RETURNING id");
@@ -609,6 +625,7 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     const requests = calls.slice(start);
     assert.ok(requests.every(request => request.url === '/router-responses'));
     assert.deepEqual(requests.map(({ body }) => body.tools.map(entry => entry.name)), [['report_goal'], ['report_goal'], ['verify_goal']]);
+    assert.deepEqual(requests.map(({ body }) => body.reasoning.effort), ['high', 'high', 'low']);
   });
   await t.test('browser steps reuse approval checks and return text/images with the original reasoning and call ids', async () => {
     const start = calls.length;

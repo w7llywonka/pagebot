@@ -46,7 +46,7 @@ Optional variables:
 |---|---|---|
 | `OPENAI_TERRA_MODEL` | `gpt-6.1-terra` | API model ID shared by Terra Light and Medium. Their reasoning levels remain fixed to low and medium. |
 | `OPENAI_MODEL` | `gpt-6-luna` | OpenAI model ID for the ☾ setting. Only used with `OPENAI_API_KEY`; the key alone is enough for Luna. Other Responses-compatible GPT models can be selected here. Cost estimates are maintained for Luna; other models may need an entry in `PRICES`. |
-| `EFFORT` | `low` | Reasoning effort for the optional Luna/OpenRouter choices. Terra presets retain their named low or medium effort. Reasoning tokens count toward the answer limit. |
+| `EFFORT` | `low` | Reasoning effort for Luna and custom OpenRouter models. The Terra and Sol presets use their named effort. Muse Spark 1.3 Contributor uses high effort for chat and browser work. Goal completion checks use low effort. Reasoning tokens count toward the answer limit. |
 | `OPENROUTER_MODEL` | `meta/muse-spark-1.3-contributor` | Model for the ◆ setting, as an OpenRouter model id. Only used when `OPENROUTER_API_KEY` is set. |
 | `MAX_TOKENS` | `100000` | Starting value for the longest answer, in tokens (100,000 at most). After that, change it under **Longest answer** in `/admin` Settings, or in the panel's settings. Installs that saved a lower limit before October 2026 were raised to 100,000 once on update; lower it again in `/admin` if you want. |
 | `PDF_STORAGE_MB` | `100` | How much uploaded-PDF storage each person (the owner counts as a person) can keep at once, in MB. Fractions work (`0.5`). Going over it turns the upload down with a note to delete a PDF. See **PDFs**. |

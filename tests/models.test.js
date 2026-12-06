@@ -27,3 +27,14 @@ test('optional Luna and OpenRouter remain available and Terra overrides are shar
   assert.equal(m.terra_light.id,'gpt-6.1-terra-custom');assert.equal(m.terra_medium.id,m.terra_light.id);
   assert.equal(m.openai.id,'gpt-6-luna');assert.equal(m.openrouter.openrouter,true);
 });
+
+test('only the Muse Spark 1.3 Contributor ID has the high OpenRouter preset', () => {
+  const id = 'meta/muse-spark-1.3-contributor';
+  const env = { OPENAI_API_KEY: 'x', OPENROUTER_API_KEY: 'y', EFFORT: 'low' };
+  const defaultModels = configuredModels(env);
+  assert.equal(defaultModels.openrouter.id, id);
+  assert.equal(defaultModels.openrouter.effort, 'high');
+  assert.equal(defaultModels.openai.effort, undefined);
+  assert.equal(configuredModels({ ...env, OPENROUTER_MODEL: id }).openrouter.effort, 'high');
+  assert.equal(configuredModels({ ...env, OPENROUTER_MODEL: 'meta/muse-spark-1.3' }).openrouter.effort, undefined);
+});
