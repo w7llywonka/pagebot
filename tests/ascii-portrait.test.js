@@ -77,6 +77,21 @@ test('only eye pixels change when the cursor moves; head, hat, body and stripes 
   assert.equal(await f.page.locator('canvas').evaluate(c=>getComputedStyle(c).transform),'none');
 });
 
+test('dense glyph coverage preserves the source colors instead of washing charcoal and red into the blue background',async t=>{
+  const f=await scene(t);
+  const regions=await f.page.evaluate(async src=>{
+    const im=new Image();im.src=src;await im.decode();
+    const original=document.createElement('canvas');original.width=original.height=736;original.getContext('2d').drawImage(im,0,0);
+    const b=JSON.parse(__canvas.dataset.bounds);
+    const average=(canvas,x,y,w,h)=>{const p=canvas.getContext('2d').getImageData(Math.floor(x),Math.floor(y),Math.ceil(w),Math.ceil(h)).data,sum=[0,0,0];for(let i=0;i<p.length;i+=4)for(let j=0;j<3;j++)sum[j]+=p[i+j];return sum.map(v=>v/(p.length/4));};
+    return [{name:'charcoal body',x:.42,y:.81,w:.12,h:.1},{name:'red hat',x:.54,y:.14,w:.13,h:.08},{name:'cream trim',x:.40,y:.28,w:.16,h:.045},{name:'blue stripes',x:.02,y:.06,w:.10,h:.15}].map(r=>{
+      const reference=average(original,r.x*736,r.y*736,r.w*736,r.h*736),rendered=average(__canvas,b.x+r.x*b.size,b.y+r.y*b.size,r.w*b.size,r.h*b.size);
+      return {name:r.name,reference,rendered,error:reference.reduce((n,v,i)=>n+Math.abs(v-rendered[i]),0)/3};
+    });
+  },reference);
+  for(const r of regions)assert.ok(r.error<35,JSON.stringify(r));
+});
+
 test('blinking closes and reopens the original eyes without changing a single body pixel',async t=>{
   const f=await scene(t),open=await f.hash();
   await f.tick(4001);await f.tick(90);const shut=await f.hash();
