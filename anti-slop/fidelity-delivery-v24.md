@@ -1,6 +1,6 @@
 # Pagebot v24 fidelity and release verification
 
-The owner reported that the Cat was unlike the Pinterest reference and Galaxy had not visibly changed. Investigation found that `pagebot.site/widget` still matched commit `8d72d19` exactly and `/health` reported v21, while main had reached v23. This release corrects the artwork and reconnects production to the configured main branch. The previously selected [anti-slop during workflow](https://github.com/miqdadbadjuber/anti-slop/blob/6437589dbe16b664f2f4e09ec93d66ab3452b3b5/skills/antislop/SKILL.md) continues. Railway's deployment workflow guides live verification.
+The owner reported that the Cat was unlike the Pinterest reference and Galaxy had not visibly changed. Investigation found that `pagebot.site/widget` still matched commit `8d72d19` exactly and `/health` reported v21, while main had reached v23. This release corrects the artwork on main; reconnecting production was attempted but blocked by Railway billing. The previously selected [anti-slop during workflow](https://github.com/miqdadbadjuber/anti-slop/blob/6437589dbe16b664f2f4e09ec93d66ab3452b3b5/skills/antislop/SKILL.md) continues. Railway's deployment workflow guides live verification.
 
 Reading this as: a browsing assistant for readers and people working on a page, in detailed colored ASCII, ENERGY 2 / RHYTHM 2 / MOTION 2. The reference and written decisions are in [DESIGN.md](../DESIGN.md).
 
@@ -22,7 +22,7 @@ Reading this as: a browsing assistant for readers and people working on a page, 
 - Isolated PostgreSQL redesign suite: five pass, zero failures, covering v24, served bookmark code and theme persistence. Temporary database stopped after testing.
 - Renderer and widget checks: 64 pass, zero failures/skips across ASCII portrait, Galaxy visibility, phone widget, redesign, palette and extension browser suites. A further full-page preview check passed.
 - Compiler consistency and whitespace checks passed. Actual reference, phone Cat, Galaxy, four-theme picker, blinking and full-page captures were inspected.
-- Production deployment: verify terminal SUCCESS, `/health` v24 and live `/widget` byte equality after publishing. Do not infer deployment from a Git push.
+- Production deployment BLOCKED: code commit `842eb8c` was pushed successfully. Reconnecting the existing main source returned: "Your trial has expired. Please select a plan to continue using Railway." A fresh read confirmed no new deployment and live `/health` still at v21. No plan or billing changes were made. After billing is resolved, deploy main and verify terminal SUCCESS, `/health` v24 and live `/widget` byte equality. The UI gate below applies to the tested repository code, not a completed production release.
 
 ASCII remains an approximation at small sizes. The character is drawn with glyphs, with the source sampled offscreen. The extension's pointer tracking is confined to its panel; v23+ bookmarks also relay host-page coordinates. Native extension installation and live model calls were not exercised here. OPENAI_API_KEY presence is verified in production without reading its value.
 
