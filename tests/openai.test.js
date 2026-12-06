@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { createOpenAI, responseInput, responseParams } from '../lib/openai.js';
 
 const params = { model: 'gpt-6-luna', system: 'Help with the page.', messages: [{ role: 'user', content: [{ type: 'text', text: 'Hello', cache_control: { type: 'ephemeral' } }] }],
@@ -13,7 +14,7 @@ const opening = [
   { type: 'response.content_part.added', output_index: 0, content_index: 0, part: { type: 'output_text', text: '', annotations: [] } },
 ];
 const delta = text => ({ type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: text });
-function fixture(events, { chunk = 7, status = 200 } = {}) {
+function fixture(events, { chunk = 7, status = 200, router = false } = {}) {
   const calls = [];
   const bytes = new TextEncoder().encode(events.map(e => `: keepalive\r\nevent: ${e.type}\r\ndata:${JSON.stringify(e)}`).join('\r\n\r\n'));
   const fetch = async (url, init) => {
@@ -21,7 +22,7 @@ function fixture(events, { chunk = 7, status = 200 } = {}) {
     const body = new ReadableStream({ start(c) { for (let i = 0; i < bytes.length; i += chunk) c.enqueue(bytes.slice(i, i + chunk)); c.close(); } });
     return new Response(body, { status });
   };
-  return { client: createOpenAI({ apiKey: 'fixture-key', fetch }), calls };
+  return { client: createOpenAI({ apiKey: 'fixture-key', fetch, router }), calls };
 }
 
 test('Responses uses OPENAI auth and streams split UTF-8/SSE through the existing panel protocol', async () => {
@@ -129,4 +130,74 @@ test('HTTP failures identify OpenAI and cancellation aborts the provider request
   stream.abort();
   await assert.rejects(waiting, { name: 'AbortError' });
   assert.equal(signal.aborted, true);
+});
+
+test('Muse browser rounds use OpenRouter Responses, preserve reasoning and charge reported cost', async () => {
+  const model = 'meta/muse-spark-1.3-contributor';
+  const first = [
+    { type: 'reasoning', id: 'rs_muse', summary: [], encrypted_content: 'opaque-muse' },
+    { type: 'function_call', id: 'fc_muse', call_id: 'call_muse', name: 'screenshot', arguments: '{}', status: 'completed' },
+  ];
+  const { client, calls } = fixture([completed(first, { model, usage: { ...usage, cost: 0.0042 } })], { router: true });
+  const tools = [{ type: 'browser_toolset_20260801' }, { type: 'web_search', name: 'web_search', max_uses: 2 }];
+  const request = { ...params, model, tools, output_config: { effort: 'max' } };
+  const initial = await client.stream(request).finalMessage();
+  assert.equal(initial.stop_reason, 'tool_use');
+  assert.equal(initial.usage.cost, 0.0042);
+  assert.deepEqual(initial.content[0], { type: 'tool_use', id: 'call_muse', name: 'screenshot', input: {}, toolset_name: 'browser' });
+  assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/responses');
+  assert.equal(calls[0].headers.Authorization, 'Bearer fixture-key');
+  assert.equal(calls[0].headers['X-Title'], 'pagebot');
+  assert.ok(calls[0].body.tools.some(t => t.name === 'screenshot'));
+  assert.deepEqual(calls[0].body.tools.at(-1), { type: 'openrouter:web_search', parameters: { max_uses: 2 } });
+  assert.equal(calls[0].body.max_tool_calls, 2);
+  assert.deepEqual(calls[0].body.reasoning, { effort: 'xhigh' });
+  assert.deepEqual(calls[0].body.include, ['reasoning.encrypted_content']);
+  assert.equal(calls[0].body.store, false);
+
+  const messages = [...request.messages, { role: 'assistant', content: initial.content, openaiOutput: initial.openaiOutput },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_muse', content: [
+      { type: 'text', text: 'Screenshot.' }, { type: 'image', source: { media_type: 'image/png', data: 'aQ==' } },
+    ] }] }];
+  const closing = responseParams({ ...request, messages, tool_choice: { type: 'none' } }, { router: true });
+  assert.ok(!('tool_choice' in closing));
+  assert.match(closing.instructions, /page-action limit has been reached/);
+  assert.deepEqual(closing.tools, calls[0].body.tools);
+  assert.deepEqual(closing.input.slice(1, 3), first);
+  assert.deepEqual(closing.input[3], { type: 'function_call_output', call_id: 'call_muse', output: [
+    { type: 'input_text', text: 'Screenshot.' }, { type: 'input_image', image_url: 'data:image/png;base64,aQ==' },
+  ] });
+
+  const failed = createOpenAI({ apiKey: 'fixture', router: true, fetch: async () => new Response('{"error":{"message":"Out of credits"}}', { status: 402 }) });
+  await assert.rejects(failed.stream(request).finalMessage(), e => e.router && !e.openai && e.status === 402 && e.message === 'Out of credits');
+});
+
+test('Responses wait for new data across the idle window and stop an idle stream without losing progress', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let start, controller, signal;
+  const fetch = async (_, options) => {
+    signal = options.signal;
+    return new Promise(resolve => { start = resolve; });
+  };
+  const client = createOpenAI({ apiKey: 'fixture-key', fetch, idleMs: 100 });
+  const stream = client.stream(params, { promptTokens: 91 });
+  const pending = assert.rejects(stream.finalMessage(), /stopped sending data/);
+  const encoder = new TextEncoder();
+  t.mock.timers.tick(75);
+  start(new Response(new ReadableStream({ start(c) {
+    controller = c;
+    signal.addEventListener('abort', () => c.error(signal.reason), { once: true });
+  } })));
+  await setImmediate();
+  t.mock.timers.tick(75);
+  assert.equal(signal.aborted, false, 'receiving response headers resets the timer');
+  controller.enqueue(encoder.encode([...opening, delta('The answer began.')].map(event => `data: ${JSON.stringify(event)}\n\n`).join('')));
+  await setImmediate();
+  t.mock.timers.tick(75);
+  assert.equal(signal.aborted, false, 'receiving response bytes resets the timer');
+  t.mock.timers.tick(25);
+  await pending;
+  assert.equal(signal.aborted, true);
+  assert.equal(stream.currentMessage.content[0].text, 'The answer began.');
+  assert.equal(stream.currentMessage.usage.input_tokens, 91);
 });

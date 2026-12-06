@@ -2184,7 +2184,16 @@ let view = 'boot', convId = null, pageOn = true, img = null, imgKind = 'shot', b
 let area = null; // the region you picked, as fractions of the shared frame; while it's set, every message sends a new shot of it
 let minimized = false, unseen = false;
 let pet = null, petMode = false; // the panda while minimized (see "the pet")
-let ctrl = null, chatGen = 0; // stops the answer being streamed; which chat an answer belongs to
+let ctrl = null, chatGen = 0, activeChat = null; // the current answer and the chat it belongs to
+function stopRemoteChat(chat) {
+  if (!chat?.runId || chat.terminal || chat.stopSent) return;
+  chat.stopSent = true;
+  fetch(`/api/chat/runs/${encodeURIComponent(chat.runId)}/stop`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + chat.session }, keepalive: true,
+  }).catch(() => {});
+}
+function stopAnswer() { stopRemoteChat(activeChat); ctrl?.abort(); }
+addEventListener('pagehide', stopAnswer);
 
 // ---- keyboard focus: the panel takes it only when you open it with the bookmark ----
 // After that, focus moves within the panel only while the panel already has it, so an answer finishing, a screenshot,
@@ -3461,7 +3470,7 @@ const banWhen = lazy(() => new Intl.DateTimeFormat(undefined, { dateStyle: 'medi
 const banDur = h => h == null ? 'permanently' : h < 24 ? `${h} hour${h === 1 ? '' : 's'}` : `${h / 24} day${h === 24 ? '' : 's'}`;
 let banTick = 0;
 function showBan() {
-  hideViews(); view = 'ban'; closeSheet(); closeMenus(); chatGen++; ctrl?.abort();
+  hideViews(); view = 'ban'; closeSheet(); closeMenus(); chatGen++; stopAnswer();
   setHeader(false);
   $('#ban').hidden = false;
   $('#banAgree').checked = false; $('#banErr').textContent = '';
@@ -3556,15 +3565,16 @@ $('#banOut').onclick = () => logout();
 const onBanned = () => loadBoot().then(() => route()).catch(() => {});
 
 function lock(msg) {
+  stopAnswer();
   if (token) fetch('/api/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }).catch(() => {});
-  token = null; store.set('pb_token', null); resetSiteMemory(); resetCommands(); chatGen++; ctrl?.abort();
+  token = null; store.set('pb_token', null); resetSiteMemory(); resetCommands(); chatGen++;
   showLogin(msg);
 }
 function logout(msg) { leaveChat(); chatWho = null; annGone = 0; log.innerHTML = ''; clearImg(); clearPdf(); setPage(true); stopStream(); setArea(null); lock(msg); }
 $('#outBtn').onclick = () => logout();
 $('#lockBtn').onclick = $('#lockNow').onclick = () => lock();
 // stops an answer that's still coming in, so it can't land in (or take over) the next chat
-function leaveChat() { chatGen++; ctrl?.abort(); convId = null; setChatPdf(false); }
+function leaveChat() { chatGen++; stopAnswer(); convId = null; setChatPdf(false); }
 // a new, empty chat; it doesn't move the keyboard or close anything, so history can use it with its sheet still open
 function newChat() { leaveChat(); setPage(true); clearImg(); empty(); }
 // the + button at the top and /new
@@ -3575,7 +3585,7 @@ $('#newBtn').onclick = startNewChat;
 function closePanel() {
   panelHidden = true;
   asciiWallpaper?.pause();
-  if (actRun) ctrl?.abort(); // an answer acting on the page stops when you close the panel
+  if (actRun) stopAnswer(); // an answer acting on the page stops when you close the panel
   if (embedded) { release(); tell('close'); } // the bookmarklet answers with "hidden" once it has faded out
   else if (popup) window.close();
 }
@@ -3589,8 +3599,8 @@ if (standalone) {
 }
 
 // ---- server ----
-async function api(path, data) {
-  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(data || {}) });
+async function api(path, data, signal) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(data || {}), signal });
   const j = await r.json().catch(() => ({}));
   if (r.status === 403 && j.banned) onBanned();
   if (!r.ok) throw Object.assign(new Error(j.error || httpErr(r.status)), { status: r.status });
@@ -4374,7 +4384,7 @@ function renderModelPicker() {
     if (compare) {
       const score = Number.isFinite(x.automationScore) ? `${x.automationScore}%` : 'Unranked';
       row.appendChild(el('span', 'md')).textContent = [modelWord(x) !== x.label ? x.label : '', score].filter(Boolean).join(' · ');
-      const note = unavailable || (x.key === 'openrouter' ? 'Page actions unavailable' : x.key === 'terra_medium' ? 'Can use more reasoning tokens' : '');
+      const note = unavailable || (x.key === 'openrouter' && !x.pageActions ? 'Page actions unavailable' : x.key === 'terra_medium' ? 'Can use more reasoning tokens' : '');
       if (note) row.appendChild(el('span', 'md')).textContent = note;
       if (x.price) {
         const p = x.price;
@@ -4450,7 +4460,7 @@ function actWhy() { // why page actions can't be used here ('' when they can)
   if (standalone) return 'They need a web page. Open pagebot from your bookmark while you’re on one';
   if (isUser() && cfg.user?.allowActions === false) return 'Not on for you. Ask the owner';
   if (!pageV12) return 'Drag the new bookmark from the homepage to use them';
-  if (prefs.model === 'openrouter') return 'Choose Terra or another OpenAI model for page actions';
+  if (prefs.model === 'openrouter' && !models.find(x => x.key === 'openrouter')?.pageActions) return 'Choose a model that supports page actions';
   return '';
 }
 const actsOn = () => !!prefs.actions && !actWhy();
@@ -4504,7 +4514,7 @@ const SHOT_NO = 'Screenshots aren’t available: the user didn’t share the tab
 const tool = (name, input = {}, ms = 15000) => ask('tool', { name, input }, ms);
 // the model's points are pixels of its latest screenshot; the page works in CSS pixels of its viewport (k: screenshot pixels per CSS pixel)
 const toCss = (run, t) => t?.type === 'coordinate' ? { type: 'coordinate', x: t.x / (run.shot?.k || 1), y: t.y / (run.shot?.k || 1) } : t;
-const actFor = (run, ms) => new Promise(res => { const end = Date.now() + ms, tick = () => run.stale() || Date.now() >= end ? res() : setTimeout(tick, Math.min(200, end - Date.now())); tick(); });
+const actFor = (current, ms) => new Promise(res => { const end = Date.now() + ms, tick = () => !current() || Date.now() >= end ? res() : setTimeout(tick, Math.min(200, end - Date.now())); tick(); });
 // the bookmarklet's refusals, in words for the model (the first sentence shows in the step line)
 const ACT_NO = {
   gone: 'That element isn’t on the page anymore. Use read_page or find again.',
@@ -4554,7 +4564,11 @@ function actLine(bot, name) {
 function actNote(bot, v) { const n = el('div', 'anote'); n.textContent = clip(v, 400); actSteps(bot).appendChild(n); scroll(); }
 function actSet(line, text, how) { line.className = 'astep ' + (how || 'live'); line.querySelector('.at').textContent = text; scroll(); }
 // the approval card stands in for the step line until you choose. It never takes the keyboard (see focus, above).
-function actAsk(run, line, now, info, wait) {
+function approvalDelay(deadline) {
+  const remaining = Math.max(0, deadline - Date.now());
+  return remaining - Math.min(5000, remaining / 10); // leave time to return the result before the server's deadline
+}
+function actAsk(run, line, now, info, deadline) {
   return new Promise(resolve => {
     const go = info.nav || info.tab, card = el('div', 'acard' + (go ? ' nav' : '')), q = el('div', 'aq'), ab = el('div', 'ab');
     q.append(el('span'), el('span')); q.firstChild.textContent = line.firstChild.textContent; q.lastChild.textContent = now;
@@ -4572,7 +4586,7 @@ function actAsk(run, line, now, info, wait) {
     }
     card.appendChild(ab);
     run.asks.add(done);
-    const late = setTimeout(() => done('late'), Math.max(3000, (wait || 300000) - 5000)); // give up just before the server does
+    const late = setTimeout(() => done('late'), approvalDelay(deadline));
     line.hidden = true; line.after(card); scroll();
   });
 }
@@ -4580,17 +4594,17 @@ function actAsk(run, line, now, info, wait) {
 // The frame is scaled to the viewport's CSS pixels, then down so the long edge fits SHOT_MAX; that scale (run.shot.k) holds for
 // the whole answer, so every screenshot is the same size and the model's points turn back into CSS pixels (toCss).
 // zoom crops a fresh full-resolution frame. Browsers start sharing a tab only from a click, so the first time it's a card.
-async function actShot(run, line, region, wait) {
+async function actShot(run, line, region, deadline, current) {
   if (!extensionHost && !navigator.mediaDevices?.getDisplayMedia) return { error: 'Screenshots aren’t available in this browser. Use read_page, find or get_page_text instead.' };
   if (run.noShare) return { error: SHOT_NO };
   const view = await tool('view', {}, 3000);
-  if (run.stale()) return null;
+  if (!current()) return null;
   if (!(view?.w > 0 && view?.h > 0)) return { error: 'The page didn’t say how big it is, so a screenshot can’t be lined up with it.' };
   let c = null, e = null;
   if (stream?.active || extensionHost && run.extensionCapture) { try { c = await grab(); } catch (x) { e = x; } }
   else {
-    const v = await shareCard(run, line, wait);
-    if (v === 'stop' || run.stale()) return null;
+    const v = await shareCard(run, line, deadline);
+    if (v === 'stop' || !current()) return null;
     if (v === 'no') { run.noShare = true; return { error: SHOT_NO }; }
     if (v === 'late') return { error: 'The user didn’t answer in time, so there’s no screenshot. Use read_page or find instead.' };
     ({ c = null, e = null } = v);
@@ -4613,7 +4627,7 @@ async function actShot(run, line, region, wait) {
   return { image: out.toDataURL('image/jpeg', 0.8), w, h, scale: k };
 }
 // "pagebot wants to see this page": Share this tab starts sharing from that click; Not now means no screenshots this answer
-function shareCard(run, line, wait) {
+function shareCard(run, line, deadline) {
   return new Promise(resolve => {
     const card = el('div', 'acard share'), q = el('div', 'aq'), ab = el('div', 'ab'), yes = el('button', 'aok'), no = el('button', 'ano');
     q.append(el('span'), el('span')); q.firstChild.textContent = '📸'; q.lastChild.textContent = 'pagebot wants to see this page';
@@ -4624,11 +4638,14 @@ function shareCard(run, line, wait) {
     const done = v => { if (!run.asks.delete(done)) return; clearTimeout(late); card.remove(); line.hidden = false; resolve(v); };
     yes.type = no.type = 'button'; yes.textContent = extensionHost ? 'Allow screenshots' : 'Share this tab'; no.textContent = 'Not now';
     // getDisplayMedia straight from the click, while the browser still counts it as one
-    yes.onclick = () => { yes.disabled = no.disabled = true; grab().then(c => done({ c }), e => done({ e })); };
+    yes.onclick = () => {
+      if (run.stale() || Date.now() >= deadline) return done('late');
+      yes.disabled = no.disabled = true; grab().then(c => done({ c }), e => done({ e }));
+    };
     no.onclick = () => done('no');
     ab.append(yes, no); card.appendChild(ab);
     run.asks.add(done);
-    const late = setTimeout(() => done('late'), Math.max(3000, (wait || 300000) - 5000)); // give up just before the server does
+    const late = setTimeout(() => done('late'), approvalDelay(deadline));
     line.hidden = true; line.after(card); scroll();
   });
 }
@@ -4648,23 +4665,48 @@ function shotView(src) {
 }
 function shotClose() { shotOv?.remove(); shotOv = null; }
 addEventListener('keydown', e => { if (shotOv && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); shotClose(); } }, true);
+// Retrying a result keeps its original ID. It never runs the action again.
+async function postActionResult(run, id, body, deadline) {
+  const payload = { id, ...body };
+  const until = Math.min(deadline, Date.now() + 60_000);
+  const post = linkedController(run.signal), signal = post.signal;
+  const timer = setTimeout(() => post.abort(), Math.max(0, until - Date.now()));
+  try {
+    for (let delay = 0; !run.stale(); delay = nextRetryDelay(delay)) {
+      await retryPause(delay, signal);
+      if (run.stale() || signal.aborted || Date.now() >= until) return false;
+      try {
+        await api('/api/chat/act', payload, signal);
+        return true;
+      } catch (e) {
+        if (!run.chat.runId || (e.status >= 400 && e.status < 500 && e.status !== 429)) return false;
+      }
+    }
+    return false;
+  } finally { clearTimeout(timer); post.abort(); }
+}
 // one {t:'act'} from the server: show it as a step, run it (the bookmarklet, or the tab capture for screenshots), and send back what happened
 async function pageAct(run, ev) {
   const name = String(ev.name || ''), input = ev.input && typeof ev.input === 'object' ? ev.input : {};
+  const wait = Number.isFinite(ev.wait) && ev.wait > 0 ? ev.wait : 300_000;
+  const deadline = Math.min(Date.now() + wait, Number.isFinite(ev.expiresAt) ? ev.expiresAt : Infinity);
+  if (run.stale() || Date.now() >= deadline) return;
   const line = actLine(run.bot, name);
-  const post = body => api('/api/chat/act', { id: ev.id, ...body }).catch(() => {});
+  const current = () => !run.stale() && Date.now() < deadline;
+  const timedOut = () => { if (!run.stale()) actSet(line, 'The page step timed out', 'skip'); };
+  const post = body => postActionResult(run, ev.id, body, deadline);
   const fail = (text, why) => { actSet(line, `${text} — ${why.replace(/\. .*$/s, '').replace(/\.$/, '')}`, 'fail'); return post({ result: { error: why }, note: text }); };
-  if (ev.ask) return actHand(run, ev, name, input, line, post, fail);
+  if (ev.ask) return actHand(run, name, input, { line, post, fail, deadline, current, timedOut });
   const words = actRead(name, input);
   if (!words) return fail(clip(name, 40) || 'Page action', 'pagebot doesn’t know this tool.');
   const now = words[0].replace(/…$/, '');
   actSet(line, words[0]);
   let r;
-  if (name === 'screenshot' || name === 'zoom') r = await actShot(run, line, name === 'zoom' ? input.region : null, ev.wait);
-  else if (name === 'wait') { await actFor(run, Math.min(Number(input.duration) || 0, 30) * 1000); r = {}; }
+  if (name === 'screenshot' || name === 'zoom') r = await actShot(run, line, name === 'zoom' ? input.region : null, deadline, current);
+  else if (name === 'wait') { await actFor(current, Math.min(Number(input.duration) || 0, 30) * 1000); r = {}; }
   else if (name === 'highlight') r = await ask('act', { name: 'hl', input }, 8000);
   else r = await tool(name, input.target?.type === 'coordinate' ? { ...input, target: toCss(run, input.target) } : input);
-  if (run.stale()) return;
+  if (!current()) return timedOut();
   if (!r) return fail(now, 'The page didn’t answer.');
   if (r.error) return fail(now, String(r.error));
   if (name === 'highlight' && !(r.found || []).some(Boolean)) return fail(now, 'Couldn’t find that on the page.');
@@ -4675,14 +4717,14 @@ async function pageAct(run, ev) {
   return post({ result, note: done });
 }
 // a click or a field: the bookmarklet checks it first (the element, protected fields, whether it leaves the page), then the card asks
-async function actHand(run, ev, name, input, line, post, fail) {
+async function actHand(run, name, input, { line, post, fail, deadline, current, timedOut }) {
   const ref = actRef(input.target);
   if (!ref || (name !== 'left_click' && name !== 'form_input')) return fail('Page action', 'That isn’t available here. Click or fill an element by its ref from read_page or find.');
   let op = 'click', x = { ref };
   actSet(line, 'Checking the page…');
   if (name === 'form_input') { // what kind of field decides how it's set
     const peek = await ask('act', { name: 'click', input: x, dry: 1 }, 8000);
-    if (run.stale()) return;
+    if (!current()) return timedOut();
     if (!peek) return fail('Set a field', 'The page didn’t answer.');
     if (peek.no) return fail('Set a field', actNo(peek));
     const v = input.value;
@@ -4692,7 +4734,7 @@ async function actHand(run, ev, name, input, line, post, fail) {
   }
   const page = extra => ask('act', { name: op, input: x, ...extra }, 8000);
   const info = await page({ dry: 1 });
-  if (run.stale()) return;
+  if (!current()) return timedOut();
   const what = actWhat({ ref: 'ref_' + ref }, info);
   const [now, done] = op === 'click' ? [`Click ${what}`, `Clicked ${what}`]
     : op === 'fill' ? [`Type “${clip(x.text, 40)}” into ${what}`, `Typed “${clip(x.text, 40)}” into ${what}`]
@@ -4702,19 +4744,24 @@ async function actHand(run, ev, name, input, line, post, fail) {
   if (info.no) return fail(['password', 'payment', 'file'].includes(info.no) ? 'Tried a protected field' : now, actNo(info)); // (what it tried to type isn't kept)
   const go = info.nav || info.tab; // leaving the page, or another site in a new tab: asks even with permissions skipped
   if (go || !(prefs.actionsAuto || run.all)) {
-    const v = await actAsk(run, line, now, info, ev.wait);
+    const v = await actAsk(run, line, now, info, deadline);
     if (v === 'stop' || run.stale()) return actSet(line, `${now} — stopped`, 'skip');
+    if (!current()) return timedOut();
     if (v !== 'allow' && v !== 'all') { actSet(line, `${now} — ${v === 'late' ? 'no answer, so not done' : 'skipped'}`, 'skip'); return post({ denied: true, note: now }); }
     if (v === 'all') run.all = true;
   }
+  if (!current()) return timedOut();
   actSet(line, now + '…');
   if (info.nav) { // the page (and the panel with it) goes away on this click, so its result goes first
-    await post({ result: { role: info.role, label: info.label, ok: 1 }, note: done });
+    const accepted = await post({ result: { role: info.role, label: info.label, ok: 1 }, note: done });
+    if (run.cancelled()) return;
+    if (Date.now() >= deadline) return timedOut();
+    if (!accepted) { actSet(line, `${now} — lost the connection`, 'fail'); return; }
     actSet(line, done, 'done');
     return void page({ sure: info.nav }); // (the address that was approved, so a link that changed since asks again)
   }
   const r = await page(go ? { sure: go } : {});
-  if (run.stale()) return;
+  if (!current()) return timedOut();
   if (!r) return fail(now, 'The page didn’t answer.');
   if (r.no) return fail(now, actNo(r));
   actSet(line, done, 'done');
@@ -6381,7 +6428,7 @@ function stopMode(on) {
   b.title = on ? 'Stop answering' : 'Send (Enter)';
   b.setAttribute('aria-label', on ? 'Stop' : 'Send');
 }
-$('#sendBtn').onclick = () => ctrl ? performance.now() - stopAt > 400 && ctrl.abort() : send(); // a double-click on send isn't a stop
+$('#sendBtn').onclick = () => ctrl ? performance.now() - stopAt > 400 && stopAnswer() : send(); // a double-click on send isn't a stop
 
 function searchStep(bot, query) {
   let steps = bot.querySelector('.steps');
@@ -6422,6 +6469,7 @@ function finish(bot, out, ev, text) {
 
 // what a failed answer says: the server's own sentence, or plain words for the browser's and the proxy's
 const NET_ERR = 'Can’t reach pagebot right now. Check your connection, then send it again.';
+const CHAT_INTERRUPTED = 'The connection closed before pagebot finished.';
 function httpErr(st) { return st >= 500 ? 'pagebot ran into a problem on its side. Try again in a moment.' : 'That didn’t work. Try again in a moment.'; }
 function errText(e) {
   const m = String(e?.message || e || '');
@@ -6433,6 +6481,74 @@ function errText(e) {
 const ICON_RETRY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
 // the polite status line: "Thinking…", then "Answer ready" (never the streamed text)
 function say(text) { const l = $('#live'); if (l.textContent === text) l.textContent = ''; l.textContent = text; }
+
+function nextRetryDelay(delay) { return Math.min(delay * 2 || 500, 5000); }
+function linkedController(parent) {
+  const child = new AbortController();
+  const abort = () => child.abort(parent.reason);
+  if (parent.aborted) abort();
+  else parent.addEventListener('abort', abort, { once: true, signal: child.signal });
+  return child;
+}
+function retryPause(ms, signal) {
+  if (!ms || signal.aborted) return Promise.resolve();
+  return new Promise(resolve => {
+    const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+// Closing one connection can leave a partial NDJSON line. Replay starts after the last complete event.
+async function readChatEvents(response, chat, receive) {
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let buffer = '', idle;
+  const watch = () => {
+    if (!chat.runId) return; // older servers may leave a slow stream quiet
+    clearTimeout(idle);
+    const remaining = chat.retryUntil ? chat.retryUntil - Date.now() : 45_000;
+    idle = setTimeout(() => reader.cancel().catch(() => {}), Math.min(45_000, remaining));
+  };
+  try {
+    watch();
+    for (;;) {
+      let chunk;
+      try { chunk = await reader.read(); } catch { return; }
+      if (chunk.done) return;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let end;
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
+        if (line.trim() && receive(JSON.parse(line))) return;
+      }
+      watch(); // a resumable server sends a keepalive about every 15 seconds
+    }
+  } finally { clearTimeout(idle); reader.releaseLock(); }
+}
+
+async function reconnectChat(chat) {
+  if (!chat.retryUntil) chat.retryUntil = Date.now() + 60_000;
+  while (!chat.signal.aborted && Date.now() < chat.retryUntil) {
+    await retryPause(Math.min(chat.retryDelay, chat.retryUntil - Date.now()), chat.signal);
+    const remaining = chat.retryUntil - Date.now();
+    if (chat.signal.aborted || remaining <= 0) break;
+    chat.retryDelay = nextRetryDelay(chat.retryDelay);
+    const attach = linkedController(chat.signal);
+    const timer = setTimeout(() => attach.abort(), remaining);
+    let response;
+    try {
+      response = await fetch(`/api/chat/runs/${encodeURIComponent(chat.runId)}?after=${chat.seq}`, {
+        headers: { Authorization: 'Bearer ' + chat.session }, signal: attach.signal,
+      });
+    } catch { attach.abort(); continue; }
+    finally { clearTimeout(timer); }
+    if (response.ok && response.body) return { response, attach };
+    attach.abort();
+    if ([400, 401, 403, 404, 409, 410].includes(response.status)) break;
+  }
+  if (chat.signal.aborted) throw chat.signal.reason;
+  throw new Error(CHAT_INTERRUPTED);
+}
 
 async function send() {
   if (view !== 'chat') return;
@@ -6494,7 +6610,7 @@ async function send() {
 
   const sent = { text: plan.typed, img, imgKind, pageOn, sel: !!selection, ink }; // unsend puts back what was typed, command and all
   // cite: this page can find quoted passages, so ask for numbered quotes
-  const reqBody = { conversationId: convId, message: text, page, site: normalizeMemorySite(info?.page?.url) || null, selection, image: img, model: prefs.model, web: webNow, cite: pageV7, actions: acting, pdf: sentPdf?.id, annotated: img && inkOn() ? true : undefined };
+  const reqBody = { conversationId: convId, message: text, page, site: normalizeMemorySite(info?.page?.url) || null, selection, image: img, model: prefs.model, web: webNow, cite: pageV7, actions: acting, pdf: sentPdf?.id, annotated: img && inkOn() ? true : undefined, resumable: true };
   q.value = ''; autosize(); clearImg(); setPage(false);
   if (sentPdf) { setPdf(null); setChatPdf(true); }
   if (selection) selOff = true; // it's in the chat now; a new highlight brings the pill back
@@ -6531,12 +6647,15 @@ async function send() {
   say(doing);
   const out = bot.querySelector('.body');
   const mine = ctrl = new AbortController();
+  const chat = activeChat = { session, signal: mine.signal, runId: null, seq: 0, terminal: false, retryUntil: 0, retryDelay: 0 };
   const renderer = answerRenderer(out, () => !stale());
-  const run = acting ? actRun = { bot, stale: () => stale() || run.over, all: false, asks: new Set(), over: false } : null; // page actions
+  const cancelled = () => stale() || mine.signal.aborted;
+  const run = acting ? actRun = { bot, chat, signal: mine.signal, cancelled, stale: () => cancelled() || run.over, all: false, asks: new Set(), actions: new Set(), over: false } : null;
   $('#sendBtn').disabled = false; stopMode(true);
   let acc = '', refused = false, named = false; // named: the server has the question (it sent the chat id)
+  let reconnecting = null;
   try {
-    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session }, body: JSON.stringify(reqBody), signal: mine.signal });
+    let r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session }, body: JSON.stringify(reqBody), signal: mine.signal });
     if (stale()) { await r.body?.cancel(); return; }
     if (r.status === 401) { unsend(); lock(lockedMsg()); return; } // put the message back so nothing typed is lost, then lock
     if (!r.ok || !r.body) {
@@ -6560,28 +6679,57 @@ async function send() {
       }
       throw new Error(j.error || httpErr(r.status));
     }
-    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
-    for (;;) {
-      const { done, value } = await rd.read(); if (done) break;
-      if (stale()) { await rd.cancel(); return; }
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i); buf = buf.slice(i + 1);
-        if (!line.trim()) continue;
-        const ev = JSON.parse(line);
-        // the server names the chat as soon as the answer starts, so one you stop (or that breaks off) stays part of it
-        if (ev.conversationId) named = true;
-        if (ev.t === 'id' && reqBody.conversationId && ev.conversationId !== reqBody.conversationId && gen === chatGen) historyGone(u); // chat history
-        if (ev.conversationId && gen === chatGen) convId = ev.conversationId;
-        updateModelQuota(reqBody.model, ev);
-        if (ev.t === 'd') { acc += ev.v; renderer.queue(acc); }
-        else if (ev.t === 's') searchStep(bot, ev.q);
-        else if (ev.t === 'act' && run) pageAct(run, ev);
-        else if (ev.t === 'note') actNote(bot, ev.v); // page actions on Sonnet: a progress note
-        else if (ev.t === 'done') { renderer.flush(); refused = 'refusal' in ev; if (ctrl === mine) { ctrl = null; stopMode(false); } finish(bot, out, ev, acc); say(refused ? 'No answer this time' : 'Answer ready'); }
-        else if (ev.t === 'err') { if (ev.quota && cfg) { cfg.quota = ev.quota; renderQuota(); } if (!ev.conversationId) pdfBack(); throw new Error(ev.v); } // a broken-off answer stays in the chat
+    const receive = ev => {
+      if (stale() || mine.signal.aborted) return true;
+      if (Number.isSafeInteger(ev.seq)) {
+        if (ev.seq <= chat.seq) return false;
+        chat.seq = ev.seq;
       }
+      if (ev.t === 'id' && !chat.runId && typeof ev.runId === 'string' && ev.runId) chat.runId = ev.runId;
+      if (reconnecting && (ev.t === 'k' || Number.isSafeInteger(ev.seq))) {
+        reconnecting.remove(); reconnecting = null;
+        chat.retryUntil = chat.retryDelay = 0;
+        say('Connection restored. Continuing…');
+      }
+      // A named run stays in this conversation if it stops or the connection breaks.
+      if (ev.conversationId) named = true;
+      if (ev.t === 'id' && reqBody.conversationId && ev.conversationId !== reqBody.conversationId) historyGone(u);
+      if (ev.conversationId) convId = ev.conversationId;
+      updateModelQuota(reqBody.model, ev);
+      if (ev.t === 'd') { acc += ev.v; renderer.queue(acc); }
+      else if (ev.t === 's') searchStep(bot, ev.q);
+      else if (ev.t === 'act' && run && !run.actions.has(ev.id)) {
+        if (ev.id != null) run.actions.add(ev.id);
+        pageAct(run, ev);
+      } else if (ev.t === 'note') actNote(bot, ev.v);
+      else if (ev.t === 'done') {
+        chat.terminal = true;
+        renderer.flush(); refused = 'refusal' in ev; finish(bot, out, ev, acc);
+        say(refused ? 'No answer this time' : 'Answer ready');
+        return true;
+      } else if (ev.t === 'err') {
+        chat.terminal = true;
+        if (ev.quota && cfg) { cfg.quota = ev.quota; renderQuota(); }
+        if (!ev.conversationId) pdfBack();
+        throw new Error(ev.v);
+      }
+      return false;
+    };
+    let attachment;
+    while (!chat.terminal) {
+      try { await readChatEvents(r, chat, receive); }
+      finally { attachment?.abort(); }
+      if (chat.terminal) break;
+      if (stale()) return;
+      if (mine.signal.aborted) throw mine.signal.reason;
+      if (!chat.runId) throw new Error(CHAT_INTERRUPTED);
+      if (!reconnecting) {
+        reconnecting = el('div', 'anote', 'Connection interrupted. Reconnecting…');
+        actSteps(bot).appendChild(reconnecting);
+        say('Reconnecting…');
+      }
+      const next = await reconnectChat(chat);
+      r = next.response; attachment = next.attach;
     }
     renderer.flush();
     if (!acc && !refused) out.innerHTML = '<i>(Nothing came back. Try asking again.)</i>';
@@ -6598,11 +6746,16 @@ async function send() {
       const why = errText(e);
       bot.classList.add('err'); unanswered(bot, !!acc);
       out.innerHTML = acc ? md(acc) : '';
-      out.appendChild(el('p')).textContent = '⚠ ' + why;
-      retry(); say(why);
+      const followUp = run && named;
+      out.appendChild(el('p')).textContent = '⚠ ' + why + (followUp ? ' Check the page and send a follow-up to continue.' : '');
+      if (!followUp) retry();
+      say(why);
     }
   } finally {
     renderer.cancel();
+    reconnecting?.remove();
+    stopRemoteChat(chat);
+    if (activeChat === chat) activeChat = null;
     if (run) actEnd(run);
     if (ctrl === mine) ctrl = null;
     stopMode(false);

@@ -80,8 +80,12 @@ before(async () => {
     calls.push({ body, bytes: raw.length, url: req.url, auth: req.headers.authorization });
     const spec = script?.(body) || {};
     if (spec.status) { res.writeHead(spec.status, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'Fixture error' } })); }
-    const output = spec.output || [text('A Luna answer.')];
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    if (req.url === '/router') {
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'A regular Muse answer.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 65, completion_tokens: 11, cost: 0.0003 } })}\n\n`);
+      return res.end('data: [DONE]\n\n');
+    }
+    const output = spec.output || [text('A Luna answer.')];
     const send = e => res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
     send({ type: 'response.created', response: { id: 'resp_' + calls.length, model: body.model, status: 'in_progress', output: [] } });
     for (const [index, item] of output.entries()) {
@@ -164,9 +168,75 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     ]);
     assert.equal(boot.models.find(model => model.key === 'openai').automationScore, 47.8);
     assert.deepEqual(boot.models.find(model => model.key === 'openrouter'), {
-      key: 'openrouter', label: 'Muse Spark 1.3', tier: 'Budget', price: { input: 0.10, cachedInput: 0.002, output: 0.20, sampleUsd: 0.0014 },
+      key: 'openrouter', label: 'Muse Spark 1.3', tier: 'Budget', pageActions: true, price: { input: 0.10, cachedInput: 0.002, output: 0.20, sampleUsd: 0.0014 },
     });
     assert.ok(!JSON.stringify(boot).includes('local-router-fixture-only'));
+  });
+  await t.test('Muse uses Responses for page actions and keeps regular Chat Completions', async () => {
+    const base = await startApp(db.options.connectionString, undefined, {
+      OPENAI_API_KEY: '', OPENROUTER_API_KEY: 'local-router-fixture-only', OPENROUTER_MODEL: '', EFFORT: 'max',
+    });
+    const model = 'meta/muse-spark-1.3-contributor';
+    const start = calls.length, costs = [0.0042, 0.0051, 0, 0.0074];
+    const target = { type: 'ref', ref: 'ref_9' };
+    const initialImage = 'data:image/png;base64,aQ==', capturedImage = 'data:image/png;base64,bQ==';
+    const reasoning = { type: 'reasoning', id: 'rs_muse', summary: [], encrypted_content: 'fixture-opaque' };
+    const search = { type: 'web_search_call', id: 'ws_muse', status: 'completed', action: { type: 'search', query: 'Sample form' } };
+    script = () => {
+      const step = calls.length - start - 1;
+      const output = [
+        () => [reasoning, search, tool('find', { query: 'Sample label' })],
+        () => [tool('form_input', { target, value: 'Updated sample' })],
+        () => [tool('screenshot', {})],
+        () => [text('Updated and checked the sample.')],
+      ][step]?.();
+      return { output, usage: { ...usage, cost: costs[step] } };
+    };
+    const result = await chat({ model: 'openrouter', actions: true, web: true, image: initialImage }, {
+      base,
+      onAct: async event => {
+        const page = event.name === 'screenshot' ? { image: capturedImage, w: 10, h: 12 }
+          : event.name === 'form_input' ? { role: 'textbox', label: 'Sample label', value: event.input.value }
+          : { text: 'Sample label [ref_9]' };
+        const posted = await api('/api/chat/act', { base, method: 'POST', body: { id: event.id, result: page } });
+        assert.equal(posted.status, 200);
+      },
+    });
+    assert.equal(result.done?.model, 'Muse Spark 1.3', JSON.stringify(result));
+    assert.deepEqual(result.events.filter(e => e.t === 'act').map(e => [e.name, e.ask]), [
+      ['find', false], ['form_input', true], ['screenshot', false],
+    ]);
+    assert.equal(result.done.searches, 1);
+    assert.equal(result.done.usage.in, 400);
+    assert.equal(result.done.usage.out, 60);
+    assert.ok(Math.abs(result.done.usage.usd - 0.0167) < 1e-9);
+    const requests = calls.slice(start);
+    assert.equal(requests.length, 4);
+    assert.ok(requests.every(r => r.url === '/router-responses' && r.auth === 'Bearer local-router-fixture-only' &&
+      r.body.model === model && r.body.reasoning.effort === 'xhigh'));
+    assert.ok(requests[0].body.tools.some(t => t.name === 'browser_batch'));
+    assert.ok(requests[0].body.input.some(item => item.content?.some(part => part.image_url === initialImage)));
+    assert.equal(requests[1].body.max_tool_calls, requests[0].body.max_tool_calls - 1);
+    assert.deepEqual(requests[1].body.input.find(item => item.type === 'reasoning'), reasoning);
+    assert.match(requests[1].body.input.at(-1).output[0].text, /ref_9/);
+    assert.match(requests[2].body.input.at(-1).output[0].text, /Updated sample/);
+    assert.deepEqual(requests[3].body.input.at(-1).output[1], { type: 'input_image', image_url: capturedImage });
+    for (const r of requests.slice(1)) {
+      const output = r.body.input.at(-1), call = r.body.input.at(-2);
+      assert.equal(output.type, 'function_call_output');
+      assert.equal(output.call_id, call.call_id);
+    }
+    const { rows: [saved] } = await db.query(`SELECT cost_usd, steps FROM messages WHERE conversation_id=$1 AND role='assistant'`,
+      [result.done.conversationId]);
+    assert.equal(Number(saved.cost_usd), 0.0167);
+    assert.deepEqual(JSON.parse(saved.steps).map(step => step.tool), ['find', 'form_input', 'screenshot']);
+
+    script = null;
+    const regular = await chat({ model: 'openrouter', image: initialImage }, { base });
+    assert.equal(regular.done?.model, 'Muse Spark 1.3');
+    assert.equal(regular.done.usage.usd, 0.0003);
+    assert.equal(calls.at(-1).url, '/router');
+    assert.equal(calls.at(-1).body.messages.at(-1).content[0].image_url.url, initialImage);
   });
   await t.test('Sol requires a grant and its daily caps apply independently of other models', async () => {
     const { rows: [member] } = await db.query("INSERT INTO users(username,password_hash,status) VALUES('sol-user','x','trusted') RETURNING id");
@@ -338,6 +408,98 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     assert.equal(calls.at(-1).body.input.at(-1).output[1].type, 'input_image');
     const saved = (await db.query("SELECT steps FROM messages WHERE conversation_id=$1 AND role='assistant'", [result.done.conversationId])).rows[0];
     assert.equal(JSON.parse(saved.steps).length, 3);
+  });
+  await t.test('resuming a rotated chat keeps the pending browser action and completes the same run once', async () => {
+    const base = await startApp(db.options.connectionString, undefined, { PAGEBOT_TEST_CHAT_ROTATION_MS: '350' });
+    const otherSession = await session();
+    async function prepare(message) {
+      const start = calls.length;
+      script = () => ({ output: calls.length === start + 1 ? [tool('form_input', {
+        target: { type: 'ref', ref: 'ref_1' }, value: 'Updated label',
+      })] : [text('Verified the edit.')] });
+      const first = await chat({ resumable: true, actions: true, message }, { base });
+      assert.equal(first.status, 200);
+      assert.equal(first.done, undefined);
+      assert.equal(first.error, undefined);
+      assert.equal(calls.length, start + 1);
+      const announced = first.events.find(event => event.t === 'id');
+      const [action] = first.events.filter(event => event.t === 'act');
+      assert.ok(announced?.runId);
+      assert.equal(announced.seq, 1);
+      assert.equal(action?.seq, 2);
+      assert.equal(action.ask, true);
+      const path = `/api/chat/runs/${announced.runId}`;
+      return { start, action, path, resumePath: `${path}?after=${action.seq}`, conversationId: announced.conversationId };
+    }
+
+    const run = await prepare('Edit the sample label and keep going after the stream rotates.');
+    assert.equal((await api(run.resumePath, { base, token: otherSession })).status, 404);
+    assert.equal((await api(`${run.path}?after=50`, { base })).status, 409);
+    const resumed = api(run.resumePath, { base });
+    const answer = { id: run.action.id, result: { value: 'Updated label' }, note: 'Edited the sample label' };
+    assert.equal((await api('/api/chat/act', { base, token: otherSession, method: 'POST', body: answer })).status, 404);
+    assert.equal((await api('/api/chat/act', { base, method: 'POST', body: answer })).status, 200);
+    const result = await resumed;
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.data.map(event => [event.t, event.seq]), [['d', 3], ['done', 4]]);
+    assert.equal(result.data[0].v, 'Verified the edit.');
+    assert.equal(result.data[1].conversationId, run.conversationId);
+    assert.equal(calls.length, run.start + 2);
+    assert.equal((await api('/api/chat/act', { base, method: 'POST', body: answer })).status, 404);
+    assert.deepEqual((await api(`${run.path}?after=4`, { base })).data, []);
+    const { rows: [saved] } = await db.query(`SELECT steps FROM messages WHERE conversation_id=$1 AND role='assistant'`, [run.conversationId]);
+    assert.deepEqual(JSON.parse(saved.steps), [{ tool: 'form_input', text: 'Edited the sample label', outcome: 'done' }]);
+
+    const stopped = await prepare('Ask for the sample label edit and wait for Stop.');
+    const stopPath = `${stopped.path}/stop`;
+    assert.equal((await api(stopPath, { base, token: otherSession, method: 'POST' })).status, 404);
+    assert.equal((await api(stopPath, { base, method: 'POST' })).status, 200);
+    const ended = await api(stopped.resumePath, { base });
+    assert.equal(ended.status, 200);
+    assert.ok(ended.data.every(event => event.t !== 'act' && event.t !== 'done'));
+    assert.equal(calls.length, stopped.start + 1);
+    assert.equal((await api('/api/chat/act', { base, method: 'POST', body: { ...answer, id: stopped.action.id } })).status, 404);
+    const { rows: [incomplete] } = await db.query(`SELECT incomplete FROM messages WHERE conversation_id=$1 AND role='assistant'`, [stopped.conversationId]);
+    assert.equal(incomplete?.incomplete, true);
+  });
+  await t.test('a busy passcode session renews while awaiting the page and stops after revocation', async () => {
+    const base = await startApp(db.options.connectionString, undefined, { PAGEBOT_TEST_CHAT_LEASE_MS: '20' });
+    const { rows: [member] } = await db.query(`INSERT INTO users(username,password_hash,status,passcode_hash,lock_minutes)
+      VALUES('chat-lease-user','x','trusted','fixture-passcode',1) RETURNING id`);
+    const token = await session(Number(member.id));
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    let start = calls.length;
+    script = () => ({ output: calls.length === start + 1 ? [tool('find', { query: 'Sample label' })] : [text('Found it.')] });
+    const renewed = await chat({ resumable: true, actions: true }, {
+      base, token,
+      onAct: async e => {
+        const { rows: [aged] } = await db.query(`UPDATE sessions SET last_used=now()-interval '55 seconds'
+          WHERE token_hash=$1 RETURNING last_used`, [tokenHash]);
+        let newer = false;
+        for (let i = 0; i < 100; i++) {
+          const { rows: [fresh] } = await db.query('SELECT last_used FROM sessions WHERE token_hash=$1', [tokenHash]);
+          if (fresh.last_used > aged.last_used) { newer = true; break; }
+          await new Promise(resolve => setTimeout(resolve, 15));
+        }
+        assert.equal(newer, true, 'The server should renew the idle session before the browser replies');
+        const post = await api('/api/chat/act', { base, token, method: 'POST', body: { id: e.id, result: { text: 'Sample label' } } });
+        assert.equal(post.status, 200);
+      },
+    });
+    assert.ok(renewed.done, JSON.stringify(renewed));
+    assert.equal(calls.length, start + 2);
+
+    start = calls.length;
+    const revoked = await chat({ resumable: true, actions: true }, {
+      base, token, signal: AbortSignal.timeout(3_500),
+      onAct: () => db.query('DELETE FROM sessions WHERE token_hash=$1', [tokenHash]),
+    });
+    assert.equal(revoked.events.filter(event => event.t === 'act').length, 1);
+    assert.equal(revoked.done, undefined);
+    assert.equal(calls.length, start + 1);
+    const { conversationId } = revoked.events.find(event => event.t === 'id');
+    const { rows: [result] } = await db.query(`SELECT incomplete FROM messages WHERE conversation_id=$1 AND role='assistant'`, [conversationId]);
+    assert.equal(result?.incomplete, true);
   });
   await t.test('admin live chats show partial and final text while keeping attached context private', async () => {
     const base = extendedOrigin, path = '/api/admin/live-chats';

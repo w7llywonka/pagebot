@@ -77,13 +77,20 @@ async function fixture(t, { prefs = {}, models = boot.models } = {}) {
     localStorage.setItem('pb_token', 'test-session');
     const real = window.fetch;
     window.fetch = (url, opts) => {
-      if (String(url) !== '/api/chat') return real(url, opts);
-      window.__chatBody = JSON.parse(opts.body);
+      const path = String(url);
+      if (path === '/api/chat') {
+        window.__chatBody = JSON.parse(opts.body);
+        window.__chatPosts = (window.__chatPosts || 0) + 1;
+        window.__chatStarted = performance.now();
+      } else if (/^\/api\/chat\/runs\/[^/?]+\?after=/.test(path)) {
+        (window.__reattachments ||= []).push({ path, authorization: opts.headers.Authorization });
+      } else return real(url, opts);
       const enc = new TextEncoder();
       return Promise.resolve(new Response(new ReadableStream({ start(c) {
         window.__push = ev => c.enqueue(enc.encode(JSON.stringify(ev) + '\n'));
         window.__end = () => c.close();
-        opts?.signal?.addEventListener('abort', () => { try { c.close(); } catch {} });
+        window.__breakStream = () => c.error(new Error('Fixture lost the stream connection'));
+        opts?.signal?.addEventListener('abort', () => c.error(opts.signal.reason), { once: true });
       } }), { headers: { 'Content-Type': 'application/x-ndjson' } }));
     };
     // the shared tab: a 3200×2000 frame (a 1600×1000 viewport at 2×), red in the top-left quarter. Records whether a click started it.
@@ -106,6 +113,11 @@ async function fixture(t, { prefs = {}, models = boot.models } = {}) {
     if (url.pathname === '/widget') return route.fulfill({ contentType: 'text/html', body: widget });
     state.requests.push({ path: url.pathname, body: request.postDataJSON() });
     if (url.pathname === '/api/boot') return json({ ...boot, models, prefs: state.prefs, version: 13 });
+    if (state.failActOnce && url.pathname === '/api/chat/act' && request.postDataJSON()?.id === state.failActOnce) {
+      state.failActOnce = null;
+      return route.abort();
+    }
+    if (url.pathname === '/api/chat/runs/test-run/stop') return json({ ok: true });
     if (url.pathname === '/api/ping' || url.pathname === '/api/logout' || url.pathname === '/api/chat/act') return json({ ok: true });
     if (url.pathname === '/api/prefs') { Object.assign(state.prefs, request.postDataJSON()); return json({ prefs: state.prefs, limits: boot.limits }); }
     if (url.pathname === '/api/site-memory') return json({ memories: [], maxSites: 100, maxInstructions: 4000 });
@@ -164,6 +176,123 @@ browserTest('GPT-6 Luna is selectable in the bookmark and sends page text and br
   await p.push({ ...done, model: 'GPT-6 Luna' });
   await p.frame.locator('.msg.bot .meta').waitFor();
   assert.match(await p.frame.locator('.msg.bot .meta').innerText(), /GPT-6 Luna/);
+});
+
+browserTest('Muse Spark uses bookmarklet page actions when the model advertises support', async t => {
+  const model = { key: 'openrouter', label: 'Muse Spark 1.3', tier: 'Budget', pageActions: true };
+  const f = await fixture(t, { prefs: { model: model.key }, models: [model] });
+  const p = await f.panel();
+  assert.equal(await p.frame.locator('#actPill').isVisible(), true);
+  await p.frame.locator('#modelBtn').click();
+  const choice = p.frame.getByRole('menuitemradio', { name: /Muse Spark/ });
+  assert.doesNotMatch(await choice.innerText(), /Page actions unavailable/);
+  await choice.click();
+  await p.ask();
+  assert.deepEqual(await p.frame.evaluate(() => [window.__chatBody.model, window.__chatBody.actions]), ['openrouter', true]);
+  await p.push({ t: 'act', id: 'muse-read', name: 'get_page_text', input: {}, wait: 20000, ask: false });
+  await f.waitActs(1);
+  assert.match(f.acts()[0].result.text, /Shadow para/);
+  await p.push({ t: 'd', v: 'Read the page with Muse Spark.' });
+  await p.push({ ...done, model: model.label });
+  await p.frame.locator('.msg.bot .meta').waitFor();
+});
+
+browserTest('a bookmarklet run resumes after a lost stream and retries only the same action result', async t => {
+  const f = await fixture(t), p = await f.panel();
+  await f.page.locator('#s').evaluate(input => {
+    input.addEventListener('input', () => { input.dataset.edits = String(+(input.dataset.edits || 0) + 1); });
+  });
+  await p.ask();
+  assert.equal(await p.frame.evaluate(() => window.__chatBody.resumable), true);
+  await p.push({ t: 'id', runId: 'test-run', seq: 1, conversationId: 7 });
+  await p.push({ t: 'act', id: 'read', seq: 2, name: 'read_page', input: {}, wait: 20000, ask: false });
+  await f.waitActs(1);
+  const ref = /textbox "Search docs" \[(ref_\d+)\]/.exec(f.acts()[0].result.text)[1];
+  const edit = { t: 'act', id: 'fill', seq: 3, name: 'form_input', input: { target: { type: 'ref', ref }, value: 'gloves' }, wait: 300000, ask: true };
+  await p.push(edit);
+  const approval = p.frame.locator('.acard');
+  await approval.waitFor();
+  await approval.evaluate(card => { card.dataset.original = 'true'; });
+
+  await p.frame.evaluate(() => window.__breakStream());
+  await p.frame.waitForFunction(() => window.__reattachments?.length === 1);
+  assert.deepEqual(await p.frame.evaluate(() => window.__reattachments), [
+    { path: '/api/chat/runs/test-run?after=3', authorization: 'Bearer test-session' },
+  ]);
+  await p.push(edit); // even an overlapping replay keeps the existing approval only
+  await p.push({ ...edit, id: 'expired', seq: 4, expiresAt: Date.now() - 1000 });
+  await p.push({ t: 'note', seq: 5, v: 'Waiting for your approval.' });
+  await p.frame.getByText('Waiting for your approval.', { exact: true }).waitFor();
+  assert.equal(await approval.count(), 1);
+  assert.equal(await approval.getAttribute('data-original'), 'true');
+  assert.equal(await f.page.locator('#s').inputValue(), 'socks');
+  f.state.failActOnce = 'fill';
+  await approval.getByRole('button', { name: 'Allow', exact: true }).click();
+  await f.waitActs(3);
+  assert.deepEqual(f.acts()[1], f.acts()[2]);
+  assert.equal(f.acts()[2].result.value, 'gloves');
+  assert.equal(await f.page.locator('#s').getAttribute('data-edits'), '1');
+
+  const reply = { t: 'd', seq: 6, v: 'Updated the search box.' };
+  await p.push(reply);
+  await p.push(reply);
+  await p.push({ ...done, seq: 7 });
+  await p.frame.locator('.msg.bot .meta').waitFor();
+  assert.equal(await p.frame.locator('.msg.bot .body').innerText(), reply.v);
+  assert.equal(await p.frame.evaluate(() => window.__chatPosts), 1);
+  assert.equal(f.state.requests.filter(r => r.path === '/api/chat/runs/test-run/stop').length, 0);
+});
+
+browserTest('a truncated bookmarklet stream preserves its draft and explicitly reports the interruption', async t => {
+  const f = await fixture(t), p = await f.panel();
+  await p.ask();
+  await p.push({ t: 'id', conversationId: 7 }); // an older server has no resumable run
+  await p.push({ t: 'd', v: 'Here is what I found so far.' });
+  await p.frame.evaluate(() => window.__end());
+  const body = p.frame.locator('.msg.bot .body');
+  await body.getByText(/The connection closed before pagebot finished/).waitFor();
+  assert.match(await body.innerText(), /Here is what I found so far.*send a follow-up to continue/s);
+  assert.equal(await p.frame.getByRole('button', { name: 'Try again', exact: true }).count(), 0);
+  assert.equal(await p.frame.evaluate(() => window.__chatPosts), 1);
+});
+
+browserTest('only an identified run reconnects when a bookmarklet stream goes quiet', async t => {
+  const f = await fixture(t), p = await f.panel();
+  await f.page.clock.install();
+  await p.ask();
+  await f.page.clock.fastForward(46_000);
+  assert.equal(await p.frame.getByRole('button', { name: 'Stop', exact: true }).isVisible(), true);
+  assert.equal(await p.frame.evaluate(() => window.__reattachments?.length || 0), 0);
+
+  await p.push({ t: 'id', runId: 'test-run', seq: 1, conversationId: 7 });
+  await p.push({ t: 'note', seq: 2, v: 'The task is still going.' });
+  await p.frame.getByText('The task is still going.', { exact: true }).waitFor();
+  await f.page.clock.fastForward(46_000);
+  await p.frame.waitForFunction(() => window.__reattachments?.[0].path.endsWith('?after=2'));
+  await p.push({ t: 'd', seq: 3, v: 'Finished after reconnecting.' });
+  await p.push({ ...done, seq: 4 });
+  await p.frame.locator('.msg.bot .meta').waitFor();
+  assert.equal(await p.frame.locator('.msg.bot .body').innerText(), 'Finished after reconnecting.');
+  assert.equal(await p.frame.evaluate(() => window.__chatPosts), 1);
+});
+
+browserTest('Stop cancels the remote run and dismisses a pending bookmarklet approval', async t => {
+  const f = await fixture(t), p = await f.panel();
+  await p.ask();
+  await p.push({ t: 'id', runId: 'test-run', seq: 1, conversationId: 7 });
+  const ref = /textbox "Search docs" \[(ref_\d+)\]/.exec((await f.tool('read_page')).text)[1];
+  await p.push({ t: 'act', id: 'fill', seq: 2, name: 'form_input', input: { target: { type: 'ref', ref }, value: 'stop me' }, wait: 300000, ask: true });
+  await p.frame.locator('.acard').waitFor();
+  await p.frame.waitForFunction(() => performance.now() - window.__chatStarted > 400);
+  const stopRequest = f.page.waitForRequest(r => new URL(r.url()).pathname === '/api/chat/runs/test-run/stop');
+  await p.frame.getByRole('button', { name: 'Stop', exact: true }).click();
+  const stop = await stopRequest;
+  assert.equal(stop.method(), 'POST');
+  assert.equal(stop.headers().authorization, 'Bearer test-session');
+  await p.frame.locator('.msg.bot .stp', { hasText: 'Stopped' }).waitFor();
+  assert.equal(await p.frame.locator('.acard').count(), 0);
+  assert.equal(await f.page.locator('#s').inputValue(), 'socks');
+  assert.equal(f.acts().length, 0);
 });
 
 browserTest('read_page sees open shadow DOM, same-origin frames and ::before text, masks protected values, and marks what only a screenshot shows', async t => {
