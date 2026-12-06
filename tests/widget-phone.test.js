@@ -11,7 +11,7 @@ let chromium; try { ({ chromium } = require('playwright')); } catch {}
 const browserTest = chromium ? test : test.skip;
 const widget = await readFile(new URL('../public/widget.html', import.meta.url), 'utf8');
 const source = await readFile(new URL('../bookmarklet.js', import.meta.url), 'utf8');
-const galaxyReference = 'data:image/jpeg;base64,' + (await readFile(new URL('../public/assets/wallpapers/ngc2775.jpg', import.meta.url))).toString('base64');
+const galaxyReference = 'data:image/jpeg;base64,' + (await readFile(new URL('../public/assets/wallpapers/m51.jpg', import.meta.url))).toString('base64');
 const ORIGIN = 'https://pagebot.example.test', KEY = 'pb_appearance_v1';
 const comparisonModels = [
   { key: 'openrouter', label: 'Muse Spark 1.3', tier: 'Budget', price: { input: 0.1, cachedInput: 0.002, output: 0.2, sampleUsd: 0.0014 } },
@@ -278,7 +278,7 @@ browserTest('Clear keeps its transparent background while the picker previews th
 browserTest('ASCII detail and animation controls persist; reduced motion and overlays stop effects', async t => {
   const f = await fixture(t,{theme:'galaxy'}); await f.settings();
   assert.equal(await f.frame.locator('#galaxyCredit').isVisible(),true);
-  assert.equal(await f.frame.locator('#galaxyCredit a').first().getAttribute('href'),'https://esahubble.org/images/potw2026a/');
+  assert.equal(await f.frame.locator('#galaxyCredit a').first().getAttribute('href'),'https://esahubble.org/images/heic0506a/');
   await f.frame.locator('#wallpaperPreset').selectOption('nebula');
   assert.equal(await f.frame.locator('#galaxyCredit').isVisible(),false);
   await f.frame.locator('#wallpaperPreset').selectOption('theme');
@@ -432,25 +432,30 @@ browserTest('Galaxy has a steady bright nucleus and star clusters that visibly o
   assert.equal(await f.hash(),frozen);assert.equal(await f.page.evaluate(() => __queue.size),0);
 });
 
-browserTest('Galaxy keeps a full disk without four evenly spaced arms through its rotation',async t=>{
+browserTest('Galaxy keeps visible rotating arcs without four evenly spaced arms',async t=>{
   const f=await motionFixture(t,'galaxy');
   const inspect=()=>f.page.evaluate(()=>{
     const c=__canvases[0],p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
-    const radius=Math.min(c.width*.455,c.height*.55*.60),cx=c.width/2,cy=c.height*.55*.52,co=Math.cos(.42),si=Math.sin(.42);
-    const rings=[.47,.55,.64].map(inner=>({inner,sum:0,c4:0,s4:0,bins:Array(36).fill(0)}));
+    const radius=Math.min(c.width*.455,c.height*.55*.60),cx=c.width/2,cy=c.height*.55*.52,co=Math.cos(.32),si=Math.sin(.32);
+    const rings=[.47,.55,.64].map(inner=>({inner,sum:0,c2:0,s2:0,c4:0,s4:0,bins:Array(36).fill(0)}));
     for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){
-      const dx=x-cx,dy=y-cy,u=(dx*co+dy*si)/radius,v=(-dx*si+dy*co)/(radius*.61),r=Math.hypot(u,v);
+      const dx=x-cx,dy=y-cy,u=(dx*co+dy*si)/radius,v=(-dx*si+dy*co)/(radius*.74),r=Math.hypot(u,v);
       const ring=rings.find(b=>r>=b.inner&&r<b.inner+.065);if(!ring)continue;
       const i=(y*c.width+x)*4,light=(p[i]+p[i+1]+p[i+2])*p[i+3]/255,angle=Math.atan2(v,u);
-      ring.sum+=light;ring.c4+=light*Math.cos(angle*4);ring.s4+=light*Math.sin(angle*4);
+      ring.sum+=light;ring.c2+=light*Math.cos(angle*2);ring.s2+=light*Math.sin(angle*2);
+      ring.c4+=light*Math.cos(angle*4);ring.s4+=light*Math.sin(angle*4);
       ring.bins[Math.min(35,Math.floor((angle+Math.PI)/(Math.PI*2)*36))]+=light;
     }
-    return {rings:rings.map(({c4,s4,sum,bins})=>({four:Math.hypot(c4,s4)/sum,coverage:bins.filter(n=>n>sum/36*.3).length})),cols:+c.dataset.cols,inside:__glyphs[0].every(s=>s.x>=6&&s.y>=6&&s.x<c.width-6&&s.y<c.height-6)};
+    return {rings:rings.map(({c2,s2,c4,s4,sum,bins})=>({two:Math.hypot(c2,s2)/sum,four:Math.hypot(c4,s4)/sum,coverage:bins.filter(n=>n>sum/36*.3).length})),cols:+c.dataset.cols,inside:__glyphs[0].every(s=>s.x>=6&&s.y>=6&&s.x<c.width-6&&s.y<c.height-6)};
   });
   for(let phase=0;phase<3;phase++) {
     const result=await inspect();
     assert.ok(result.cols>=190,JSON.stringify(result));
-    for(const ring of result.rings)assert.ok(ring.four<.18&&ring.coverage>=30,JSON.stringify(result));
+    for(const ring of result.rings) {
+      // Narrow, high-contrast paired arms can have a fourth harmonic. A fourfold pattern lacks the stronger twofold signal.
+      assert.ok(ring.four < .18 || ring.two > ring.four * 1.25, JSON.stringify(result));
+      assert.ok(ring.coverage >= 20, JSON.stringify(result));
+    }
     assert.equal(result.inside,true);
     if(phase<2)for(let frame=0;frame<45;frame++)await f.tick(60);
   }

@@ -258,7 +258,7 @@ Version 23 adds a new, stationary Cat portrait from the supplied Pinterest refer
 
 Version 24 makes the Cat conversion substantially denser so the original silhouette, red hat, cream eye rims and blue stripes remain recognizable. Resting eyes preserve the original reference, while tracking moves its pupil detail within the eye outlines. Railway subsequently deployed version 24 after the original billing block was resolved.
 
-Version 25 uses Hubble’s NGC 2775 photograph to shape Galaxy’s tilted ASCII disk. The star clouds and broken dust lanes move around a bright core. Appearance retains the animation switch and credits the image. Reload the panel for the updated theme. [Galaxy preview](docs/previews/galaxy.png) · [NGC 2775 reference](https://esahubble.org/images/potw2026a/) · [NGC 2841 comparison](https://science.nasa.gov/asset/hubble/spiral-galaxy-ngc-2841/)
+Galaxy uses Hubble’s Whirlpool Galaxy photograph. Bright spiral arms rotate around a steady core, with dark lanes visible at bookmarklet size. Appearance has an animation switch and credits the image. Reload the panel for the updated theme. [Galaxy preview](docs/previews/galaxy.png) · [Hubble reference](https://esahubble.org/images/heic0506a/)
 
 Version 14 fixes the page-reading tool that could cut off a long paragraph after its first 300 characters. Existing installed bookmarks need to be replaced to get the corrected page reader; re-drag the homepage button when the update notice appears. The animal artwork and server changes update without replacing a v13 bookmark.
 
