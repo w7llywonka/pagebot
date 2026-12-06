@@ -1918,7 +1918,7 @@ body.expanded .grip{display:none}#expandBtn[aria-pressed=true]{background:var(--
           <section class="sec"><h3>Always, even when it doesn’t ask</h3>
             <div class="card">
               <div class="row"><div class="rt"><b class="rl">Protected fields</b><span class="rh">pagebot never reads or types into password, payment card or file fields.</span></div></div>
-              <div class="row"><div class="rt"><b class="rl">A step limit</b><span class="rh">A question takes at most 40 steps.</span></div></div>
+              <div class="row" id="actLimitRow" hidden><div class="rt"><b class="rl">Step limit</b><span class="rh" id="actLimitText"></span></div></div>
               <div class="row"><div class="rt"><b class="rl">Leaving the page</b><span class="rh">It asks before a click that leaves the page or opens another site.</span></div></div>
             </div>
             <p class="fine" id="actHow">Turn it on from the + menu: “Click and type for me”.</p>
@@ -4396,7 +4396,7 @@ async function savePrefs(patch) {
 $('#webBtn').onclick = () => { closeMenus(); savePrefs({ web: !prefs.web }); q.focus(); };
 $('#webPill').onclick = () => { savePrefs({ web: false }); q.focus(); };
 
-// ---- page actions (bookmarklet v12): Claude's browser toolset, run in the page you're on ----
+// ---- page actions: OpenAI tools run in the page you're on ----
 // Seeing and reading run right away as step lines: screenshots and zoom come from sharing the tab (the first one asks you
 // with a card, since the browser needs that click), the rest from the bookmarklet, whose page tree reaches into open shadow
 // roots and same-origin frames. Clicks and fields (left_click and form_input on a ref) ask first with a card unless Skip all
@@ -4413,6 +4413,9 @@ function actWhy() { // why page actions can't be used here ('' when they can)
 const actsOn = () => !!prefs.actions && !actWhy();
 function renderActs() {
   const why = actWhy(), b = $('#actBtn'), p = $('#actPill'), auto = !!prefs.actionsAuto;
+  const stepLimit = cfg?.actionStepLimit;
+  $('#actLimitRow').hidden = !Number.isInteger(stepLimit);
+  $('#actLimitText').textContent = stepLimit ? `Up to ${stepLimit} steps per question.` : '';
   b.hidden = standalone; b.disabled = !!why;
   $('#actNote').textContent = why || (auto ? 'Doesn’t ask first (see Settings)' : 'Asks before each click or edit');
   b.setAttribute('aria-checked', String(actsOn()));

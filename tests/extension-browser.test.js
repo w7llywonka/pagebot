@@ -25,7 +25,7 @@ const paragraph = 'A real article paragraph. ' + 'The complete argument is usefu
 const host = `<!doctype html><html><head><title>Reading fixture</title><style>body{margin:0;padding:20px;background:#e8f0e3;font:16px sans-serif}input{display:block;margin:12px 0}</style></head><body>
 <h1>Reading fixture</h1><p id="article">${paragraph}</p><label for="email">Email</label><input id="email" value="before@example.test"><label for="password">Password</label><input id="password" type="password" value="private-password"><input id="file" type="file"><button id="continue">Continue</button></body></html>`;
 const boot = {
-  authed: true, who: 'user', version: 18, theme: 'winter', lockMinutes: 0,
+  authed: true, who: 'user', version: 18, theme: 'winter', lockMinutes: 0, actionStepLimit: 120,
   user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true, passcode: false },
   prefs: { theme: 'winter', model: 'haiku', web: false, actions: true, actionsAuto: false },
   limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 }, models: [{ key: 'haiku', label: 'Haiku' }],
@@ -83,11 +83,12 @@ async function fixture(t, { theme = 'winter', reduced = true } = {}) {
     window.fetch = (input, options) => {
       if (String(input) !== '/api/chat') return fetchReal(input, options);
       window.__chatBody = JSON.parse(options.body);
+      window.__chatStarted = performance.now();
       const encoder = new TextEncoder();
       return Promise.resolve(new Response(new ReadableStream({ start(controller) {
         window.__push = event => controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
         window.__end = () => controller.close();
-        options.signal.addEventListener('abort', () => { try { controller.close(); } catch {} });
+        options.signal.addEventListener('abort', () => controller.error(options.signal.reason), { once: true });
       } }), { headers: { 'Content-Type': 'application/x-ndjson' } }));
     };
     window.__displayPickerCalls = 0;
@@ -211,6 +212,46 @@ browserTest('extension widget keeps field approvals and protected-field refusal 
   assert.equal(await f.page.locator('#password').inputValue(), 'private-password');
   assert.equal(await f.frame.locator('.acard').count(), 0);
   await f.push({ t: 'd', v: 'Updated only the approved field.' }); await f.push({ t: 'done', conversationId: 7, model: 'haiku', usage: { in: 20, out: 8 }, stop: 'end_turn' });
+});
+
+browserTest('successive page actions preserve approvals and Stop cancels a pending edit', async t => {
+  const f = await fixture(t);
+  assert.equal(await f.frame.locator('#actLimitText').textContent(), 'Up to 120 steps per question.');
+  await f.page.locator('#continue').evaluate(button => {
+    button.addEventListener('click', () => { button.textContent = 'Continued'; });
+  });
+  await f.frame.locator('#q').fill('Fill the email and press Continue.');
+  await f.frame.locator('#sendBtn').click();
+  await f.frame.waitForFunction(() => typeof window.__push === 'function');
+  await f.push({ t: 'id', conversationId: 7 });
+  await f.push({ t: 'act', id: 'read', name: 'read_page', input: {}, ask: false, wait: 20000 });
+  const tree = (await f.waitForAct('read')).result.text;
+  const email = { type: 'ref', ref: /textbox "Email" \[(ref_\d+)\]/.exec(tree)[1] };
+  const button = { type: 'ref', ref: /button "Continue" \[(ref_\d+)\]/.exec(tree)[1] };
+  const card = f.frame.locator('.acard');
+  const allow = f.frame.getByRole('button', { name: 'Allow', exact: true });
+  await f.push({ t: 'act', id: 'fill', name: 'form_input', input: { target: email, value: 'saved@example.test' }, ask: true, wait: 20000 });
+  await card.filter({ hasText: 'saved@example.test' }).waitFor();
+  assert.equal(await f.page.locator('#email').inputValue(), 'before@example.test');
+  await allow.click();
+  assert.equal((await f.waitForAct('fill')).result.value, 'saved@example.test');
+  await f.push({ t: 'act', id: 'click', name: 'left_click', input: { target: button }, ask: true, wait: 20000 });
+  await card.filter({ hasText: 'Click' }).waitFor();
+  assert.equal(await f.page.locator('#continue').innerText(), 'Continue');
+  await allow.click();
+  await f.waitForAct('click');
+  await f.push({ t: 'act', id: 'verify', name: 'read_page', input: { ref: button.ref }, ask: false, wait: 20000 });
+  assert.match((await f.waitForAct('verify')).result.text, /Continued/);
+
+  await f.push({ t: 'act', id: 'pending', name: 'form_input', input: { target: email, value: 'unsaved@example.test' }, ask: true, wait: 20000 });
+  await card.filter({ hasText: 'unsaved@example.test' }).waitFor();
+  // Stop ignores clicks for the first 400 ms to protect against a double-click on Send.
+  await f.frame.waitForFunction(() => performance.now() - window.__chatStarted > 400);
+  await f.frame.getByRole('button', { name: 'Stop', exact: true }).click();
+  await f.frame.locator('.msg.bot .stp', { hasText: 'Stopped' }).waitFor();
+  assert.equal(await card.count(), 0);
+  assert.equal(await f.page.locator('#email').inputValue(), 'saved@example.test');
+  assert.deepEqual(f.state.acts.map(act => act.id), ['read', 'fill', 'click', 'verify']);
 });
 
 browserTest('lost page access preserves the question and never silently sends a page-based request without context', async t => {

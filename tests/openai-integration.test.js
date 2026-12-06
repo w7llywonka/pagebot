@@ -12,28 +12,32 @@ import pg from 'pg';
 const database = process.env.PAGEBOT_TEST_DATABASE_URL;
 const schema = `pagebot_test_${randomBytes(8).toString('hex')}`;
 const ADMIN = 'openai-test-admin-token-0123456789';
-let db, adminDb, app, mock, origin, owner, user, userId, script, logs = '';
-const calls = [];
+let db, adminDb, mock, origin, extendedOrigin, owner, user, userId, script;
+const calls = [], apps = [];
 const usage = { input_tokens: 100, input_tokens_details: { cached_tokens: 40 }, output_tokens: 15 };
 const tool = (name, input) => ({ type: 'function_call', id: 'fc_' + calls.length, call_id: 'call_' + calls.length, name, arguments: JSON.stringify(input), status: 'completed' });
 const text = value => ({ type: 'message', id: 'msg_' + calls.length, role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: value, annotations: [] }] });
-async function api(route, { token = owner, method = 'GET', body, admin = false } = {}) {
-  const r = await fetch(origin + route, { method, headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(admin && { 'x-admin-token': ADMIN }), ...(body && { 'Content-Type': 'application/json' }) }, ...(body && { body: JSON.stringify(body) }) });
+async function api(route, { token = owner, method = 'GET', body, admin = false, base = origin } = {}) {
+  const r = await fetch(base + route, { method, headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(admin && { 'x-admin-token': ADMIN }), ...(body && { 'Content-Type': 'application/json' }) }, ...(body && { body: JSON.stringify(body) }) });
   const raw = await r.text();
   return { status: r.status, data: r.headers.get('content-type')?.includes('ndjson') ? raw.trim().split('\n').filter(Boolean).map(JSON.parse) : JSON.parse(raw || '{}') };
 }
-async function chat(body, { token = owner, onAct } = {}) {
-  const r = await fetch(origin + '/api/chat', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Help with this page.', ...body }) });
+async function chat(body, { token = owner, onAct, base = origin, signal } = {}) {
+  const r = await fetch(base + '/api/chat', { method: 'POST', signal, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Help with this page.', ...body }) });
   if (!r.headers.get('content-type')?.includes('ndjson')) return { status: r.status, error: await r.json() };
   const events = [], decoder = new TextDecoder(); let buffer = '';
-  for await (const chunk of r.body) {
-    buffer += decoder.decode(chunk, { stream: true });
-    for (let at; (at = buffer.indexOf('\n')) >= 0;) {
-      const line = buffer.slice(0, at); buffer = buffer.slice(at + 1);
-      if (!line) continue;
-      const e = JSON.parse(line); events.push(e);
-      if (e.t === 'act' && onAct) await onAct(e);
+  try {
+    for await (const chunk of r.body) {
+      buffer += decoder.decode(chunk, { stream: true });
+      for (let at; (at = buffer.indexOf('\n')) >= 0;) {
+        const line = buffer.slice(0, at); buffer = buffer.slice(at + 1);
+        if (!line) continue;
+        const e = JSON.parse(line); events.push(e);
+        if (e.t === 'act' && onAct) await onAct(e);
+      }
     }
+  } catch (error) {
+    if (!signal?.aborted || error.name !== 'AbortError') throw error;
   }
   return { status: r.status, events, done: events.find(e => e.t === 'done'), error: events.find(e => e.t === 'err') };
 }
@@ -43,6 +47,28 @@ async function session(id = null) {
   return token;
 }
 
+async function startApp(databaseUrl, actionMode) {
+  const portServer = createServer().listen(0, '127.0.0.1'); await once(portServer, 'listening');
+  const port = portServer.address().port; await new Promise(r => portServer.close(r));
+  const base = `http://127.0.0.1:${port}`;
+  const app = spawn(process.execPath, ['--import', './tests/helpers/local-model.mjs', 'server.js'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, DATABASE_URL: databaseUrl, PGSSL: 'false', PORT: String(port), INITIAL_PASSWORD: '', ADMIN_TOKEN: ADMIN,
+      ANTHROPIC_API_KEY: '', OPENROUTER_API_KEY: '', OPENAI_API_KEY: 'local-fixture-only', OPENAI_MODEL: '',
+      PAGEBOT_MOCK_MODEL_ORIGIN: `http://127.0.0.1:${mock.address().port}`, PAGEBOT_PAGE_ACTION_MODE: actionMode,
+      SYSTEM_PROMPT: 'Test helper.', TIMEZONE: 'UTC' },
+  });
+  apps.push(app);
+  let logs = '';
+  app.stdout.on('data', c => { logs += c; }); app.stderr.on('data', c => { logs += c; });
+  for (let i = 0; i < 100; i++) {
+    if (app.exitCode != null) throw new Error(logs);
+    try { if ((await fetch(base + '/health')).ok) return base; } catch {}
+    await new Promise(r => setTimeout(r, 100));
+  }
+  assert.fail(logs);
+}
+
 before(async () => {
   if (!database) return;
   adminDb = new pg.Pool({ connectionString: database }); await adminDb.query(`CREATE SCHEMA ${schema}`);
@@ -50,7 +76,8 @@ before(async () => {
   db = new pg.Pool({ connectionString: url.href });
   mock = createServer(async (req, res) => {
     const chunks = []; for await (const chunk of req) chunks.push(chunk);
-    const body = JSON.parse(Buffer.concat(chunks)); calls.push({ body, url: req.url, auth: req.headers.authorization });
+    const raw = Buffer.concat(chunks), body = JSON.parse(raw);
+    calls.push({ body, bytes: raw.length, url: req.url, auth: req.headers.authorization });
     const spec = script?.(body) || {};
     if (spec.status) { res.writeHead(spec.status, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'Fixture error' } })); }
     const output = spec.output || [text('A Luna answer.')];
@@ -68,28 +95,13 @@ before(async () => {
     if (!spec.cut) send({ type: 'response.completed', response: { id: 'resp_' + calls.length, model: body.model, status: 'completed', output, usage:spec.usage || usage } });
     res.end();
   }).listen(0, '127.0.0.1'); await once(mock, 'listening');
-  const portServer = createServer().listen(0, '127.0.0.1'); await once(portServer, 'listening');
-  const port = portServer.address().port; await new Promise(r => portServer.close(r));
-  origin = `http://127.0.0.1:${port}`;
-  app = spawn(process.execPath, ['--import', './tests/helpers/local-model.mjs', 'server.js'], {
-    cwd: fileURLToPath(new URL('../', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, DATABASE_URL: url.href, PGSSL: 'false', PORT: String(port), INITIAL_PASSWORD: '', ADMIN_TOKEN: ADMIN,
-      ANTHROPIC_API_KEY: '', OPENROUTER_API_KEY: '', OPENAI_API_KEY: 'local-fixture-only', OPENAI_MODEL: '',
-      PAGEBOT_MOCK_MODEL_ORIGIN: `http://127.0.0.1:${mock.address().port}`, SYSTEM_PROMPT: 'Test helper.', TIMEZONE: 'UTC' },
-  });
-  app.stdout.on('data', c => { logs += c; }); app.stderr.on('data', c => { logs += c; });
-  let ready = false;
-  for (let i = 0; i < 100; i++) {
-    if (app.exitCode != null) throw new Error(logs);
-    try { if ((await fetch(origin + '/health')).ok) { ready = true; break; } } catch {}
-    await new Promise(r => setTimeout(r, 100));
-  }
-  assert.ok(ready, logs);
+  origin = await startApp(url.href, 'legacy');
+  extendedOrigin = await startApp(url.href);
   userId = Number((await db.query("INSERT INTO users(username,password_hash,status,allow_sonnet) VALUES('luna-user','x','trusted',false) RETURNING id")).rows[0].id);
   owner = await session(); user = await session(userId);
 });
 after(async () => {
-  if (app && app.exitCode == null) { app.kill(); await once(app, 'exit'); }
+  await Promise.all(apps.filter(app => app.exitCode == null).map(async app => { app.kill(); await once(app, 'exit'); }));
   if (mock) await new Promise(r => mock.close(r));
   await db?.end(); if (adminDb) { await adminDb.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`); await adminDb.end(); }
 });
@@ -186,6 +198,245 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     assert.equal(calls.at(-1).body.input.at(-1).output[1].type, 'input_image');
     const saved = (await db.query("SELECT steps FROM messages WHERE conversation_id=$1 AND role='assistant'", [result.done.conversationId])).rows[0];
     assert.equal(JSON.parse(saved.steps).length, 3);
+  });
+  await t.test('batching reaches the same page state with fewer Responses requests and bytes', async t => {
+    const inspect = { name: 'read_page', input: { filter: 'interactive' } };
+    const groups = [[inspect]];
+    for (let section = 0; section < 3; section++) {
+      const edits = Array.from({ length: 3 }, (_, offset) => {
+        const field = section * 3 + offset + 1;
+        return { name: 'form_input', input: { target: { type: 'ref', ref: `ref_${field}` }, value: `Label ${field}` } };
+      });
+      groups.push([...edits, inspect]);
+    }
+    groups.push([{ name: 'left_click', input: { target: { type: 'ref', ref: 'ref_10' } } }]);
+    const expected = groups.flat();
+    async function run(base, batched) {
+      const turns = batched ? groups : expected.map(action => [action]);
+      const start = calls.length, fields = new Map(), snapshots = [];
+      let applied;
+      script = () => {
+        const group = turns[calls.length - start - 1];
+        if (!group) return { output: [text('Updated the labels.')] };
+        return { output: [group.length > 1 ? tool('browser_batch', { actions: group }) : tool(group[0].name, group[0].input)] };
+      };
+      const result = await chat({ actions: true, message: 'Fill in the nine labels, verify each section, and click Apply.' }, {
+        base,
+        onAct: async e => {
+          assert.equal(e.ask, e.name !== 'read_page');
+          let result;
+          if (e.name === 'form_input') {
+            fields.set(e.input.target.ref, e.input.value);
+            result = { role: 'textbox', value: e.input.value };
+          } else if (e.name === 'left_click') {
+            assert.equal(e.input.target.ref, 'ref_10');
+            applied = [...fields];
+            result = { role: 'button', label: 'Apply' };
+          } else {
+            snapshots.push([...fields]);
+            const labels = Array.from({ length: 9 }, (_, i) => `textbox [ref_${i + 1}] value="${fields.get(`ref_${i + 1}`) || ''}"`);
+            labels.push('button "Apply" [ref_10]');
+            result = { text: labels.join('\n') + '\n' + 'Fixture instructions for the fields above.\n'.repeat(160) };
+          }
+          assert.equal((await api('/api/chat/act', { base, method: 'POST', body: { id: e.id, result } })).status, 200);
+        },
+      });
+      assert.ok(result.done, JSON.stringify(result));
+      assert.deepEqual(result.events.filter(e => e.t === 'act').map(({ name, input }) => ({ name, input })),
+        expected.map(action => action.name === 'read_page' ? { ...action, input: { ...action.input, depth: 15 } } : action));
+      const requests = calls.slice(start);
+      assert.equal(requests[0].body.tools.some(entry => entry.name === 'browser_batch'), batched);
+      return { requests, bytes: requests.reduce((total, call) => total + call.bytes, 0), snapshots, applied };
+    }
+    const legacy = await run(origin, false), extended = await run(extendedOrigin, true);
+    assert.deepEqual(extended.snapshots, legacy.snapshots);
+    assert.deepEqual(extended.snapshots.map(snapshot => snapshot.length), [0, 3, 6, 9]);
+    assert.deepEqual(extended.applied, legacy.applied);
+    assert.deepEqual(extended.applied, extended.snapshots.at(-1));
+    assert.equal(legacy.requests.length, 15);
+    assert.equal(extended.requests.length, 6);
+    assert.ok(extended.bytes < legacy.bytes * 0.8, `Expected materially fewer request bytes: ${legacy.bytes} → ${extended.bytes}`);
+    t.diagnostic(`Same ${expected.length} page actions: ${legacy.requests.length} → ${extended.requests.length} Responses requests, ${legacy.bytes} → ${extended.bytes} total request bytes.`);
+  });
+  await t.test('extended tasks store 120 actions while the legacy cap remains 40', async () => {
+    async function run(base, maximum, groupSize) {
+      const boot = await api('/api/boot', { base });
+      assert.equal(boot.data.actionStepLimit, maximum);
+      const start = calls.length;
+      let dispatched = 0;
+      script = body => {
+        if (body.tool_choice === 'none') return { output: [text('Reached the page action limit.')] };
+        // Put the extended cap in the middle of a batch and verify no step after it reaches the client.
+        const size = groupSize > 1 && dispatched === 114 ? 5 : groupSize;
+        const actions = Array.from({ length: size }, () => ({ name: 'find', input: { query: `Section ${++dispatched}` } }));
+        return { output: [size === 1 ? tool('find', actions[0].input) : tool('browser_batch', { actions })] };
+      };
+      const result = await chat({ actions: true, message: 'Inspect each section of this fixture.' }, {
+        base,
+        onAct: async e => assert.equal((await api('/api/chat/act', { base, method: 'POST', body: { id: e.id, result: { text: e.input.query } } })).status, 200),
+      });
+      assert.ok(result.done, JSON.stringify(result));
+      assert.equal(calls.at(-1).body.tool_choice, 'none');
+      assert.deepEqual(result.events.filter(e => e.t === 'act').map(e => e.input.query), Array.from({ length: maximum }, (_, i) => `Section ${i + 1}`));
+      const saved = (await db.query("SELECT steps FROM messages WHERE conversation_id=$1 AND role='assistant'", [result.done.conversationId])).rows[0];
+      assert.equal(JSON.parse(saved.steps).length, maximum);
+      // The legacy server should also show earlier extended answers after an operator switches modes.
+      const history = await api(`/api/chats/${result.done.conversationId}`, { base: origin });
+      assert.equal(history.status, 200);
+      assert.equal(history.data.messages.find(message => message.role === 'assistant').steps.length, maximum);
+      return calls.length - start;
+    }
+    assert.equal(await run(origin, 40, 1), 41);
+    assert.equal(await run(extendedOrigin, 120, 6), 22);
+  });
+  await t.test('extended mode sends smaller observations for oversized page outputs', async () => {
+    const actions = [
+      { name: 'read_page', input: {} }, { name: 'find', input: { query: 'Labels' } }, { name: 'get_page_text', input: {} },
+    ];
+    const largeText = 'Z'.repeat(60_000);
+    for (const [base, lengths] of [[origin, [50_000, 50_000, 20_000]], [extendedOrigin, [12_000, 12_000, 12_000]]]) {
+      const start = calls.length;
+      script = () => {
+        const action = actions[calls.length - start - 1];
+        return { output: [action ? tool(action.name, action.input) : text('Read the page.')] };
+      };
+      const result = await chat({ actions: true }, {
+        base,
+        onAct: async e => assert.equal((await api('/api/chat/act', { base, method: 'POST', body: {
+          id: e.id, result: { text: largeText, url: 'https://example.test/form', title: 'Labels' },
+        } })).status, 200),
+      });
+      assert.ok(result.done, JSON.stringify(result));
+      assert.equal(calls.length, start + 4);
+      const observations = calls.at(-1).body.input.filter(item => item.type === 'function_call_output').map(item => item.output[0].text);
+      assert.deepEqual(observations.map(observation => /Z+/.exec(observation)[0].length), lengths);
+      assert.match(observations[2], /URL: https:\/\/example\.test\/form\nTitle: Labels/);
+      if (base === extendedOrigin) {
+        assert.ok(observations.every(observation => /\[Page output truncated\..*targeted/.test(observation)));
+      } else {
+        assert.ok(observations.slice(0, 2).every(observation => /\[Cut off at 50,000 characters\./.test(observation)));
+        assert.ok(observations[2].endsWith('Z'.repeat(20_000)));
+      }
+    }
+  });
+  await t.test('a large batch result can exhaust continuation room before another edit', async () => {
+    const { rows: [budgetUser] } = await db.query("INSERT INTO users(username,password_hash,status,limit_kind,limit_value) VALUES('budget-user','x','trusted','tokens',10000) RETURNING id");
+    const token = await session(Number(budgetUser.id));
+    const start = calls.length;
+    script = () => calls.length === start + 1 ? {
+      output: [tool('browser_batch', { actions: [{ name: 'find', input: { query: 'Labels' } }, { name: 'read_page', input: {} }] })],
+      usage: { input_tokens: 2_500, output_tokens: 100 },
+    } : { output: [tool('form_input', { target: { type: 'ref', ref: 'ref_1' }, value: 'New label' })] };
+    const result = await chat({ actions: true }, {
+      base: extendedOrigin,
+      token,
+      onAct: async e => {
+        assert.equal(e.ask, false);
+        assert.equal((await api('/api/chat/act', { base: extendedOrigin, token, method: 'POST', body: {
+          id: e.id, result: { text: 'Z'.repeat(20_000) },
+        } })).status, 200);
+      },
+    });
+    assert.ok(result.done, JSON.stringify(result));
+    assert.deepEqual(result.events.filter(e => e.t === 'act').map(e => e.name), ['find', 'read_page']);
+    assert.equal(calls.length, start + 1);
+    assert.match(result.events.filter(e => e.t === 'd').map(e => e.v).join(''), /another step would go past today’s limit/);
+    assert.equal(result.done.usage.pct, 26);
+  });
+  await t.test('a declined or failed edit stops the batch and a declined edit cannot be replayed', async () => {
+    for (const failure of [{ denied: true }, { result: { error: 'That field is no longer on the page.' } }]) {
+      const start = calls.length, actions = Array.from({ length: 3 }, (_, i) => ({
+        name: 'form_input', input: { target: { type: 'ref', ref: `ref_${i + 1}` }, value: `Label ${i + 1}` },
+      }));
+      script = () => ({ output: calls.length === start + 1 ? [tool('browser_batch', { actions })]
+        : failure.denied && calls.length === start + 2 ? [tool('form_input', { ...actions[1].input, target: { type: 'ref', ref: 'ref_02' } })]
+        : [text('Stopped updating the fields.')] });
+      const result = await chat({ actions: true }, {
+        base: extendedOrigin,
+        onAct: async e => {
+          assert.equal(e.ask, true);
+          const answer = e.input.target.ref === 'ref_1' ? { result: { value: e.input.value } } : failure;
+          assert.equal((await api('/api/chat/act', { base: extendedOrigin, method: 'POST', body: { id: e.id, ...answer } })).status, 200);
+        },
+      });
+      assert.ok(result.done, JSON.stringify(result));
+      assert.deepEqual(result.events.filter(e => e.t === 'act').map(e => e.input.target.ref), ['ref_1', 'ref_2']);
+      const outputs = calls[start + 1].body.input.filter(item => item.type === 'function_call_output');
+      assert.equal(outputs.length, 1);
+      assert.equal(outputs[0].call_id, `call_${start + 1}`);
+      const results = JSON.parse(outputs[0].output[0].text);
+      assert.deepEqual(results.map(entry => entry.status), ['done', 'failed', 'not_run']);
+      assert.match(results[0].text, /Label 1/);
+      assert.match(results[1].text, failure.denied ? /user skipped/i : /no longer on the page/i);
+      assert.match(results[2].text, /Not executed/i);
+      if (failure.denied) {
+        const replay = calls[start + 2].body.input.at(-1);
+        assert.equal(replay.call_id, `call_${start + 2}`);
+        assert.match(replay.output[0].text, /user skipped/i);
+      }
+    }
+  });
+  await t.test('stopping during batch approval preserves earlier edits and clears the pending action', async () => {
+    const start = calls.length, controller = new AbortController();
+    const actions = Array.from({ length: 3 }, (_, i) => ({
+      name: 'form_input', input: { target: { type: 'ref', ref: `ref_${i + 1}` }, value: `Label ${i + 1}` },
+    }));
+    script = () => ({ output: calls.length === start + 1 ? [tool('browser_batch', { actions })] : [text('Unexpected continuation.')] });
+    const result = await chat({ actions: true }, {
+      base: extendedOrigin,
+      signal: controller.signal,
+      onAct: async e => {
+        assert.equal(e.ask, true);
+        if (e.input.target.ref === 'ref_2') {
+          controller.abort();
+          return;
+        }
+        const reply = await api('/api/chat/act', { base: extendedOrigin, method: 'POST', body: {
+          id: e.id, note: 'Edited Label 1', result: { value: e.input.value },
+        } });
+        assert.equal(reply.status, 200);
+      },
+    });
+    const dispatched = result.events.filter(e => e.t === 'act');
+    assert.deepEqual(dispatched.map(e => e.input.target.ref), ['ref_1', 'ref_2']);
+    assert.equal(result.done, undefined);
+    const { conversationId } = result.events.find(e => e.t === 'id');
+    let saved;
+    for (let i = 0; i < 100; i++) {
+      saved = (await db.query("SELECT incomplete, steps FROM messages WHERE conversation_id=$1 AND role='assistant'", [conversationId])).rows[0];
+      if (saved) break;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    assert.ok(saved?.incomplete, 'The stopped answer should be saved as incomplete');
+    assert.deepEqual(JSON.parse(saved.steps), [
+      { tool: 'form_input', text: 'Edited Label 1', outcome: 'done' },
+      { tool: 'form_input', text: 'Set a field', outcome: 'failed' },
+    ]);
+    const late = await api('/api/chat/act', { base: extendedOrigin, method: 'POST', body: { id: dispatched[1].id, result: { value: 'Label 2' } } });
+    assert.equal(late.status, 404);
+    assert.equal(calls.length, start + 1);
+  });
+  await t.test('the server checks batch tools, unique fields, and edit order before dispatch', async () => {
+    const target = { type: 'ref', ref: 'ref_1' };
+    const edit = { name: 'form_input', input: { target, value: 'First label' } };
+    const invalidBatches = [
+      [edit, { ...edit, input: { target, value: 'Other label' } }],
+      [edit, { name: 'left_click', input: { target } }],
+      [{ name: 'read_page', input: {} }, edit],
+    ];
+    for (const actions of invalidBatches) {
+      const start = calls.length;
+      script = () => ({ output: calls.length === start + 1 ? [tool('browser_batch', { actions })] : [text('Nothing was changed.')] });
+      const result = await chat({ actions: true }, {
+        base: extendedOrigin,
+        onAct: e => api('/api/chat/act', { base: extendedOrigin, method: 'POST', body: { id: e.id, denied: true } }),
+      });
+      assert.ok(result.done, JSON.stringify(result));
+      assert.ok(result.events.every(e => e.t !== 'act'));
+      const rejected = calls.at(-1).body.input.at(-1);
+      assert.equal(rejected.call_id, `call_${start + 1}`);
+      assert.match(rejected.output[0].text, /supported actions with valid inputs/i);
+    }
   });
   await t.test('the web-search allowance is shared across page-action rounds', async () => {
     const start = calls.length;
