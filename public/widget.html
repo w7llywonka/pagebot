@@ -1324,6 +1324,8 @@ body.min .title{font-size:15px}
 .menu .tip{border-top:1px solid var(--line);font-size:12.5px;padding:8px 10px 4px}
 .menu .mgh{padding:8px 10px 4px;font-size:12.5px;font-weight:650;color:var(--muted)}
 .menu .mgh:not(:first-child){margin-top:4px;border-top:1px solid var(--line);padding-top:10px}
+#modelMenu.compare{width:min(330px,calc(100% - 20px));max-height:min(390px,60dvh);overflow:auto;overscroll-behavior:contain}
+#modelMenu.compare .tip a{color:var(--accent)}
 .menu [role=menuitemcheckbox] .ck{visibility:visible;flex:none;position:relative;width:36px;height:22px;border-radius:var(--r-pill);background:var(--tint);box-shadow:inset 0 0 0 1.5px var(--edge);font-size:0;color:transparent}
 .menu [role=menuitemcheckbox] .ck::after{content:"";position:absolute;top:4px;left:4px;width:14px;height:14px;border-radius:50%;background:var(--muted);transition:transform .15s ease}
 .menu [role=menuitemcheckbox][aria-checked=true] .ck{background:var(--accent);box-shadow:none}
@@ -3285,7 +3287,7 @@ function renderLock(msg) {
   $('#lockTitle').textContent = usePin && who.name ? `Welcome back, ${who.name}` : usePin || owner ? 'Unlock pagebot' : signup ? 'Ask to join' : 'Sign in';
   $('#lockSub').textContent = usePin ? (who.name ? 'Enter your passcode to carry on.' : 'Enter your 5-digit passcode.')
     : owner ? (lock === 'none' ? 'pagebot isn’t set up yet. If it’s yours, set a password in /admin first.' : 'Enter your pagebot password.')
-    : signup ? 'Pick a username and a password. You can start as soon as the owner lets you in. The owner can see your questions and usage.' : standalone ? 'Sign in to chat with pagebot.' : 'Sign in to ask pagebot about the page you’re on.';
+    : signup ? 'Pick a username and a password. You can start once the owner lets you in. The owner can read questions you send, follow replies as they’re generated, and see your usage.' : standalone ? 'Sign in to chat with pagebot.' : 'Sign in to ask pagebot about the page you’re on.';
   $('#pin').hidden = $('#pad').hidden = !usePin;
   $('#pwRow').hidden = !owner || lock === 'none';
   $('#acct').hidden = usePin || owner;
@@ -4341,31 +4343,72 @@ for (const [n, label] of TOK) {
   b.onclick = () => savePrefs({ maxTokens: n });
   $('#tokSeg').appendChild(b);
 }
-const MODEL_INFO = { terra_light: ['◦', 'Light reasoning for everyday questions', 'Light'], terra_medium: ['◉', 'More reasoning for harder questions', 'Medium'], haiku: ['⚡', 'Good for most questions', 'Quick'], sonnet: ['✦', 'Thinks harder, a little slower', 'Thorough'], openai: ['☾', 'Fast, low-cost answers from OpenAI'], openrouter: ['◆', 'An extra model, through OpenRouter'] };
-const modelWord = x => (MODEL_INFO[x.key] || [])[2] || x.label; // what it does; a model without one goes by its name
+const MODEL_INFO = { terra_light: ['◦', 'Light reasoning for everyday questions', 'Light'], terra_medium: ['◉', 'More reasoning for harder questions', 'Medium'], sol_medium: ['✦', 'Medium reasoning for complex tasks'], haiku: ['⚡', 'Good for most questions', 'Quick'], sonnet: ['✦', 'Thinks harder, a little slower', 'Thorough'], openai: ['☾', 'Fast, low-cost answers from OpenAI'], openrouter: ['◆', 'An extra model, through OpenRouter'] };
+const modelWord = x => x.tier || (MODEL_INFO[x.key] || [])[2] || x.label;
+const orderedModels = () => [...models].sort((a, b) => (b.automationScore ?? -1) - (a.automationScore ?? -1));
+const modelUSD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const pdfModelHint = () => 'Can’t read PDFs. Choose Terra Light or Terra Medium for this chat';
+const modelQuotaText = q => !q ? '' : quotaOut(q) ? 'Sol’s daily limit used up' : `${pctText(quotaPct(q))} of Sol’s daily limit used`;
+function updateModelQuota(key, event) {
+  if (!Object.hasOwn(event, 'modelQuota')) return;
+  const model = models.find(x => x.key === key);
+  if (!model || model.modelQuota?.pct === event.modelQuota?.pct) return;
+  model.modelQuota = event.modelQuota;
+  renderModelPicker(); renderModelSeg();
+}
+function renderModelPicker() {
+  const m = models.find(x => x.key === prefs.model) || models[0];
+  $('#modelName').textContent = modelWord(m);
+  $('#modelBtn').title = `Model: ${m.label}`;
+  const menu = $('#modelMenu'); menu.replaceChildren();
+  const compare = models.some(x => x.tier || x.price);
+  menu.classList.toggle('compare', compare);
+  for (const x of orderedModels()) {
+    const [icon, desc] = MODEL_INFO[x.key] || ['•', ''];
+    const b = el('button', '', `<span class="mi">${icon}</span><span class="mt"></span><span class="ck">✓</span>`);
+    b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(x.key === m.key));
+    const row = b.querySelector('.mt');
+    row.textContent = modelWord(x);
+    const noPdf = x.key === 'openrouter' && pdfInChat(); // pdf uploads: it can't read PDFs
+    const unavailable = x.locked ? 'Not on for you. Ask the owner.' : noPdf ? pdfModelHint() : '';
+    if (compare) {
+      const score = Number.isFinite(x.automationScore) ? `${x.automationScore}%` : 'Unranked';
+      row.appendChild(el('span', 'md')).textContent = [modelWord(x) !== x.label ? x.label : '', score].filter(Boolean).join(' · ');
+      const note = unavailable || (x.key === 'openrouter' ? 'Page actions unavailable' : x.key === 'terra_medium' ? 'Can use more reasoning tokens' : '');
+      if (note) row.appendChild(el('span', 'md')).textContent = note;
+      if (x.price) {
+        const p = x.price;
+        row.appendChild(el('span', 'md')).textContent = `${modelUSD.format(p.input)} in · ${modelUSD.format(p.cachedInput)} cached · ${modelUSD.format(p.output)} out`;
+        row.appendChild(el('span', 'md')).textContent = `${modelUSD.format(p.sampleUsd)} example${x.sampleLimit ? ` · ${x.sampleLimit} of daily limit` : ''}`;
+      } else if (x.sampleLimit) {
+        row.appendChild(el('span', 'md')).textContent = `${x.sampleLimit} of daily limit for the example`;
+      }
+    } else {
+      const named = modelWord(x) !== x.label ? x.label + ' · ' : '';
+      row.appendChild(el('span', 'md')).textContent = noPdf ? unavailable : named + (unavailable || desc);
+    }
+    if (!unavailable && x.modelQuota) row.appendChild(el('span', 'md')).textContent = modelQuotaText(x.modelQuota);
+    b.disabled = !!x.locked || noPdf;
+    b.onclick = () => { closeMenus(); if (x.key !== prefs.model) savePrefs({ model: x.key }); q.focus(); };
+    menu.appendChild(b);
+  }
+  if (compare) {
+    const tip = el('div', 'tip'), link = el('a', '', 'AutomationBench-AA');
+    tip.setAttribute('role', 'none');
+    link.href = 'https://artificialanalysis.ai/evaluations/automationbench-aa';
+    link.target = '_blank'; link.rel = 'noopener noreferrer'; link.setAttribute('role', 'menuitem');
+    link.onclick = closeMenus;
+    tip.append(link, ' scores measure software workflows. Prices are per million tokens. The example uses 10k uncached input and 2k output tokens without tools. Actual usage varies.');
+    menu.appendChild(tip);
+  }
+}
 function renderPrefs() {
   const webOk = !isUser() || !!cfg.user?.allowWeb;
   if (!webOk) prefs.web = false;
   $('#webBtn').disabled = !webOk; $('#webNote').hidden = webOk;
   $('#webPill').hidden = !prefs.web;
   $('#webBtn').setAttribute('aria-checked', String(!!prefs.web));
-  const m = models.find(x => x.key === prefs.model) || models[0];
-  $('#modelName').textContent = modelWord(m);
-  $('#modelBtn').title = `Model: ${m.label}`;
-  const menu = $('#modelMenu'); menu.replaceChildren();
-  for (const x of models) {
-    const [icon, desc] = MODEL_INFO[x.key] || ['•', ''];
-    const b = el('button', '', `<span class="mi">${icon}</span><span class="mt"></span><span class="ck">✓</span>`);
-    b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(x.key === m.key));
-    b.querySelector('.mt').textContent = modelWord(x);
-    const noPdf = x.key === 'openrouter' && pdfInChat(); // pdf uploads: it can't read PDFs
-    const named = modelWord(x) !== x.label ? x.label + ' · ' : '';
-    b.querySelector('.mt').appendChild(el('span', 'md')).textContent = x.locked ? named + 'Not on for you. Ask the owner.' : noPdf ? pdfModelHint() : named + desc;
-    b.disabled = !!x.locked || noPdf;
-    b.onclick = () => { closeMenus(); if (x.key !== prefs.model) savePrefs({ model: x.key }); q.focus(); };
-    menu.appendChild(b);
-  }
+  renderModelPicker();
   // answer length: accounts see names (the tokens behind them stay the same), the owner the numbers
   $('#tokSeg').querySelectorAll('button').forEach(b => { b.classList.toggle('on', +b.dataset.n === limits.maxTokens); b.textContent = isUser() ? TOK_NAME[b.dataset.n] : TOK.find(t => t[0] === +b.dataset.n)[1]; });
   const preset = TOK.some(([n]) => n === limits.maxTokens);
@@ -4841,10 +4884,10 @@ function sheetConfirm(holder, text, fine, yesLabel, run, done) {
 
 // ---- the parts that follow the app's state; cheap, so they all run whenever a pref or the account changes ----
 function renderModelSeg() {
-  const seg = $('#modelSeg'), sig = models.map(x => x.key).join();
+  const seg = $('#modelSeg'), ordered = orderedModels(), sig = ordered.map(x => x.key).join();
   if (seg.dataset.sig !== sig) { // built once per set of models, so a click doesn't rebuild the button you are on
     seg.dataset.sig = sig; seg.replaceChildren();
-    for (const x of models) {
+    for (const x of ordered) {
       const b = el('button'); b.type = 'button'; b.dataset.key = x.key; b.setAttribute('role', 'radio');
       b.onclick = () => { if (x.key !== prefs.model) savePrefs({ model: x.key }); };
       seg.appendChild(b);
@@ -4855,7 +4898,10 @@ function renderModelSeg() {
     b.textContent = modelWord(x); if (modelWord(x) !== x.label) b.append(' ', el('span', 'ms', esc(x.label)));
     b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on));
     b.disabled = !!x.locked || noPdf;
-    b.title = x.locked ? 'Not on for you. Ask the owner.' : noPdf ? pdfModelHint() : (MODEL_INFO[x.key] || [])[1] || '';
+    b.title = x.locked ? 'Not on for you. Ask the owner.' : noPdf ? pdfModelHint() : modelQuotaText(x.modelQuota) || (MODEL_INFO[x.key] || [])[1] || '';
+    if (!b.disabled && x.modelQuota) {
+      const usage = el('span', 'ms'); usage.textContent = modelQuotaText(x.modelQuota); b.append(' ', usage);
+    }
   }
 }
 const MOTIONS = [['system', 'Match my device'], ['less', 'Less'], ['full', 'Full']];
@@ -4900,7 +4946,7 @@ function renderSheetAccount() {
   $('#acctElse').hidden = !user;
   $('#pwSec').hidden = !user; $('#adminSec').hidden = user;
   $('#usageSub').textContent = user ? 'How much of today’s limit you’ve used, and your year with pagebot.' : 'Your year with pagebot. Everyone’s usage is in /admin.';
-  $('#privOwner').textContent = user ? 'The owner of this pagebot can see your chats, including ones you remove from your history, and how much you use.' : 'That’s you. Chats removed from history still show in Activity in /admin.';
+  $('#privOwner').textContent = user ? 'The owner of this pagebot can see your chats, including ones you remove from your history, and how much you use. The owner can follow replies as they’re generated.' : 'That’s you. Chats removed from history still show in Activity in /admin.';
   $('#dsChats').textContent = user ? 'Saved so you can reopen them from history. Removing one hides it from you only.' : 'Saved so you can reopen them from history. Removing one hides it from your history only.';
   $('#fsClearHelp').textContent = user ? 'Hides every chat from you. The owner can still see them, and what they used still counts toward your daily limit.' : 'Hides every chat from your history. They still show in Activity in /admin.';
   $('#aboutUpd').hidden = !outdated();
@@ -6363,7 +6409,7 @@ function finish(bot, out, ev, text) {
   }
   const m = el('div', 'meta'), was = quotaPct(cfg?.quota);
   if (ev.quota && cfg) { cfg.quota = ev.quota; renderQuota(); }
-  m.textContent = [ev.model + (ev.fallback ? ' (stepped in)' : ''), usageLine(ev),
+  m.textContent = [ev.model + (ev.fallback ? ' (stepped in)' : ''), usageLine(ev), modelQuotaText(ev.modelQuota),
     ev.searches ? `${ev.searches} search${ev.searches === 1 ? '' : 'es'}` : '', ev.quota && ev.usage?.pct == null ? leftToday(ev.quota) : ''].filter(Boolean).join(' · ');
   if (ev.stop === 'max_tokens') {
     m.append(' · The answer was cut short. ');
@@ -6493,14 +6539,25 @@ async function send() {
     const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session }, body: JSON.stringify(reqBody), signal: mine.signal });
     if (stale()) { await r.body?.cancel(); return; }
     if (r.status === 401) { unsend(); lock(lockedMsg()); return; } // put the message back so nothing typed is lost, then lock
-    if (r.status === 403) { // this account isn't approved (anymore), or it's been banned
-      unsend(); await loadBoot().catch(() => {}); route(); return;
-    }
     if (!r.ok || !r.body) {
       const j = await r.json().catch(() => ({}));
+      if (stale()) return;
+      if (r.status === 403) { // access can change while the panel is open
+        unsend(); await loadBoot().catch(() => {}); route();
+        if (j.modelAccessDenied && !stale()) {
+          const why = j.error || 'This model is not on for you. Ask the owner.';
+          note(why); say(why);
+        }
+        return;
+      }
+      updateModelQuota(reqBody.model, j);
       if (j.quota && cfg) { cfg.quota = j.quota; renderQuota(); }
       pdfBack();
       if (r.status === 429 && j.quota && quotaOut(j.quota)) return void limitHit(j.error || 'You’ve used today’s limit. It resets at midnight.');
+      if (r.status === 429 && j.modelQuota) {
+        const why = j.error || 'This question would go over Sol’s daily limit. Choose another model.';
+        unsend(); note(why); say(why); return;
+      }
       throw new Error(j.error || httpErr(r.status));
     }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
@@ -6517,6 +6574,7 @@ async function send() {
         if (ev.conversationId) named = true;
         if (ev.t === 'id' && reqBody.conversationId && ev.conversationId !== reqBody.conversationId && gen === chatGen) historyGone(u); // chat history
         if (ev.conversationId && gen === chatGen) convId = ev.conversationId;
+        updateModelQuota(reqBody.model, ev);
         if (ev.t === 'd') { acc += ev.v; renderer.queue(acc); }
         else if (ev.t === 's') searchStep(bot, ev.q);
         else if (ev.t === 'act' && run) pageAct(run, ev);

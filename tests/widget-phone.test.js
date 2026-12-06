@@ -13,14 +13,22 @@ const widget = await readFile(new URL('../public/widget.html', import.meta.url),
 const source = await readFile(new URL('../bookmarklet.js', import.meta.url), 'utf8');
 const galaxyReference = 'data:image/jpeg;base64,' + (await readFile(new URL('../public/assets/wallpapers/ngc2775.jpg', import.meta.url))).toString('base64');
 const ORIGIN = 'https://pagebot.example.test', KEY = 'pb_appearance_v1';
+const comparisonModels = [
+  { key: 'openrouter', label: 'Muse Spark 1.3', tier: 'Budget', price: { input: 0.1, cachedInput: 0.002, output: 0.2, sampleUsd: 0.0014 } },
+  { key: 'openai', label: 'GPT-6 Luna', tier: 'Light', automationScore: 12, price: { input: 0.1, cachedInput: 0.01, output: 0.5, sampleUsd: 0.002 } },
+  { key: 'terra_light', label: 'GPT-6.1 Terra Light', tier: 'Smart', automationScore: 56.2, price: { input: 1, cachedInput: 0.05, output: 5, sampleUsd: 0.02 }, sampleLimit: '5–20%' },
+  { key: 'terra_medium', label: 'GPT-6.1 Terra Medium', tier: 'Smarter', automationScore: 57.8, price: { input: 1, cachedInput: 0.05, output: 5, sampleUsd: 0.02 }, sampleLimit: '5–20%' },
+  { key: 'sol_medium', label: 'GPT-6.1 Sol Medium', tier: 'Smartest', automationScore: 62.6, price: { input: 2, cachedInput: 0.1, output: 10, sampleUsd: 0.04 }, modelQuota: { pct: 25 } },
+];
 let browser;
 before(async () => { if (chromium) browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] }); });
 after(async () => { await browser?.close(); });
 
-async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced = false, dpr = 1, bookmark = 18, terra = false } = {}) {
+async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced = false, dpr = 1, bookmark = 18, terra = false, compare = false, solLocked = false } = {}) {
   const context = await browser.newContext({ viewport: { width: Math.max(1000, width + 80), height: 900 }, deviceScaleFactor: dpr, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   context.setDefaultTimeout(6000);
-  const state = { errors: [], acts: [], requests: [], prefs: { theme, model: terra ? 'terra_light' : 'haiku', web: false, actions: true } };
+  const state = { errors: [], acts: [], requests: [], solLocked, prefs: { theme, model: terra || compare ? 'terra_light' : 'haiku', web: false, actions: true } };
+  const models = compare ? comparisonModels : terra ? Object.entries(configuredModels()).filter(([key]) => key.startsWith('terra_')).map(([key, m]) => ({ key, label: m.label })) : [{ key: 'haiku', label: 'Haiku' }];
   t.after(async () => { await context.close(); assert.deepEqual(state.errors, []); });
   await context.addInitScript(items => {
     if (location.hostname === 'pagebot.example.test' && !localStorage.getItem('test-seeded')) {
@@ -31,6 +39,11 @@ async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced =
     window.fetch = (url, options) => {
       if (String(url) !== '/api/chat') return real(url, options);
       window.__chatBody=JSON.parse(options.body);
+      const rejected = window.__chatRejection;
+      if (rejected) {
+        window.__chatRejection = null;
+        return Promise.resolve(new Response(JSON.stringify(rejected.body), { status: rejected.status, headers: { 'Content-Type': 'application/json' } }));
+      }
       const enc = new TextEncoder();
       return Promise.resolve(new Response(new ReadableStream({ start(controller) {
         window.__push = value => controller.enqueue(enc.encode(JSON.stringify(value) + '\n'));
@@ -46,7 +59,7 @@ async function fixture(t, { width = 420, theme = 'winter', store = {}, reduced =
     if (url.pathname.startsWith('/assets/')) return fulfillAsset(route);
     if (url.pathname === '/widget') return route.fulfill({ contentType: 'text/html', body: widget });
     state.requests.push(url.pathname);
-    if (url.pathname === '/api/boot') return json({ version: 23, authed: true, who: 'user', theme: state.prefs.theme, lockMinutes: 0, user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true }, prefs: state.prefs, models: terra ? Object.entries(configuredModels()).map(([key,m])=>({key,label:m.label})) : [{ key: 'haiku', label: 'Haiku' }], limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 } });
+    if (url.pathname === '/api/boot') return json({ version: 23, authed: true, who: 'user', theme: state.prefs.theme, lockMinutes: 0, user: { id: 1, name: 'Reader', status: 'trusted', allowWeb: true, allowActions: true }, prefs: state.prefs, models: models.map(m => m.key === 'sol_medium' ? { ...m, locked: state.solLocked } : m), ...(compare && { quota: { pct: 15 } }), limits: { maxTokens: 2048, pageTokens: 5000, maxSearches: 3 } });
     if (url.pathname === '/api/prefs') { Object.assign(state.prefs, req.postDataJSON()); return json({ prefs: state.prefs, limits: { maxTokens: 2048 } }); }
     if (url.pathname === '/api/chat/act') { state.acts.push(req.postDataJSON()); return json({ ok: true }); }
     if (url.pathname === '/api/site-memory') return json({ memories: [] });
@@ -462,6 +475,125 @@ browserTest('Terra Light and Medium replace Claude in the picker, persist and se
   const frame=await f.mount();assert.equal(await frame.locator('#modelName').innerText(),'Medium');
   await frame.locator('#q').fill('Use the selected preset');await frame.locator('#sendBtn').click();await frame.waitForFunction(()=>!!window.__push);
   assert.equal(await frame.evaluate(()=>__chatBody.model),'terra_medium');
+});
+
+browserTest('the model comparison ranks scored choices and fits a 300px-wide panel', async t => {
+  const f = await fixture(t, { compare: true, width: 300, reduced: true });
+  await f.frame.waitForFunction(() => innerWidth === 300);
+  await f.frame.locator('#modelBtn').click();
+  const menu = f.frame.locator('#modelMenu');
+  const rows = menu.getByRole('menuitemradio');
+  assert.equal(await rows.count(), 5);
+  for (const [index, expected] of [
+    [/Smartest/, /GPT-6\.1 Sol Medium/, /62\.6%/, /\$2\.00 in/, /\$0\.10 cached/, /\$10\.00 out/, /\$0\.04 example/, /25% of Sol’s daily limit used/],
+    [/Smarter/, /GPT-6\.1 Terra Medium/, /57\.8%/, /\$1\.00 in/, /\$0\.05 cached/, /\$5\.00 out/, /\$0\.02 example/, /5–20% of daily limit/],
+    [/Smart/, /GPT-6\.1 Terra Light/, /56\.2%/, /\$0\.02 example/, /5–20% of daily limit/],
+    [/Light/, /GPT-6 Luna/, /12%/, /\$0\.002 example/],
+    [/Budget/, /Muse Spark 1\.3/, /Unranked/, /Page actions unavailable/, /\$0\.0014 example/],
+  ].entries()) {
+    const text = await rows.nth(index).innerText();
+    for (const pattern of expected) assert.match(text, pattern);
+  }
+  assert.equal(await rows.nth(2).getAttribute('aria-checked'), 'true');
+  assert.equal(await rows.nth(0).getAttribute('aria-checked'), 'false');
+  assert.match(await menu.getByRole('menuitem', { name: 'AutomationBench-AA' }).getAttribute('href'), /^https:\/\/artificialanalysis\.ai\//);
+  assert.match(await menu.innerText(), /Prices are per million tokens.*10k uncached input and 2k output tokens without tools/);
+  const geometry = await menu.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return { left: box.left, right: box.right, viewport: innerWidth, overflow: el.scrollWidth - el.clientWidth };
+  });
+  assert.ok(geometry.left >= -1 && geometry.right <= geometry.viewport + 1 && geometry.overflow <= 1, JSON.stringify(geometry));
+
+  await Promise.all([
+    f.page.waitForResponse(response => new URL(response.url()).pathname === '/api/prefs' && response.ok()),
+    rows.nth(1).click(),
+  ]);
+  assert.equal(f.state.prefs.model, 'terra_medium');
+  const frame = await f.mount();
+  await frame.locator('#modelBtn').click();
+  const selected = frame.locator('#modelMenu [aria-checked=true]');
+  assert.match(await selected.innerText(), /Smarter[\s\S]*GPT-6\.1 Terra Medium/);
+  await frame.locator('#modelBtn').click();
+  await frame.locator('#q').fill('Use the selected model');
+  await frame.locator('#sendBtn').click();
+  await frame.waitForFunction(() => typeof window.__push === 'function');
+  assert.equal(await frame.evaluate(() => window.__chatBody.model), 'terra_medium');
+});
+
+browserTest('Sol access and its own limit leave other models available', async t => {
+  const f = await fixture(t, { compare: true, solLocked: true, reduced: true });
+  await f.frame.locator('#modelBtn').click();
+  const locked = f.frame.getByRole('menuitemradio', { name: /GPT-6\.1 Sol Medium/ });
+  assert.equal(await locked.isDisabled(), true);
+  assert.match(await locked.innerText(), /Ask the owner/);
+
+  f.state.solLocked = false;
+  const frame = await f.mount();
+  const pick = () => frame.locator('#modelBtn').click();
+  const sol = frame.getByRole('menuitemradio', { name: /GPT-6\.1 Sol Medium/ });
+  const send = frame.getByRole('button', { name: 'Send', exact: true });
+  await pick();
+  assert.equal(await sol.isEnabled(), true);
+  await Promise.all([
+    f.page.waitForResponse(response => new URL(response.url()).pathname === '/api/prefs' && response.ok()),
+    sol.click(),
+  ]);
+  await frame.locator('#q').fill('Use Sol while it’s available');
+  await send.click();
+  await frame.waitForFunction(() => window.__chatBody?.model === 'sol_medium' && typeof window.__push === 'function');
+  await frame.evaluate(() => {
+    window.__push({ t: 'd', v: 'A Sol answer.' });
+    window.__push({ t: 'done', model: 'GPT-6.1 Sol Medium', modelQuota: { pct: 80 }, quota: { pct: 20 }, usage: { pct: 5 }, conversationId: 10 });
+    window.__end();
+  });
+  await frame.locator('.meta').filter({ hasText: '80% of Sol’s daily limit used' }).waitFor();
+  await pick();
+  assert.match(await sol.innerText(), /80% of Sol’s daily limit used/);
+  await pick();
+
+  const draft = 'Carry this question to another model';
+  await frame.evaluate(() => {
+    window.__chatRejection = { status: 429, body: { error: 'Sol’s daily limit is used up. Choose another model.', modelQuota: { pct: 100 } } };
+  });
+  await frame.locator('#q').fill(draft);
+  await send.click();
+  await frame.locator('.note').filter({ hasText: 'Sol’s daily limit is used up' }).waitFor();
+  assert.equal(await frame.locator('#q').inputValue(), draft);
+  assert.equal(await frame.locator('#limitCard').isHidden(), true);
+  assert.match(await frame.locator('#quotaText').textContent(), /^20% of today’s limit used$/);
+  await pick();
+  assert.match(await sol.innerText(), /Sol’s daily limit used up/);
+  await Promise.all([
+    f.page.waitForResponse(response => new URL(response.url()).pathname === '/api/prefs' && response.ok()),
+    frame.getByRole('menuitemradio', { name: /GPT-6 Luna/ }).click(),
+  ]);
+  await send.click();
+  await frame.waitForFunction(text => window.__chatBody?.model === 'openai' && window.__chatBody.message === text, draft);
+  await frame.evaluate(() => {
+    window.__push({ t: 'd', v: 'Luna answered the preserved question.' });
+    window.__push({ t: 'done', model: 'GPT-6 Luna', conversationId: 10 });
+    window.__end();
+  });
+  await frame.getByText('Luna answered the preserved question.', { exact: true }).waitFor();
+  await pick();
+  assert.match(await sol.innerText(), /Sol’s daily limit used up/);
+
+  // A model-specific reply explicitly clears the meter when the owner removes the cap.
+  await Promise.all([
+    f.page.waitForResponse(response => new URL(response.url()).pathname === '/api/prefs' && response.ok()),
+    sol.click(),
+  ]);
+  await frame.locator('#q').fill('Try Sol after the owner clears the limit');
+  await send.click();
+  await frame.waitForFunction(() => window.__chatBody?.model === 'sol_medium' && typeof window.__push === 'function');
+  await frame.evaluate(() => {
+    window.__push({ t: 'd', v: 'Sol answered without a separate limit.' });
+    window.__push({ t: 'done', model: 'GPT-6.1 Sol Medium', modelQuota: null, conversationId: 10 });
+    window.__end();
+  });
+  await frame.getByText('Sol answered without a separate limit.', { exact: true }).waitFor();
+  await pick();
+  assert.doesNotMatch(await sol.innerText(), /Sol’s daily limit/);
 });
 
 browserTest('Galaxy preserves an uploaded picture composition rather than replacing it with the spiral', async t => {

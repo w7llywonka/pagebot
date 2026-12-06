@@ -7,7 +7,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
-// A real Pagebot server and PostgreSQL, with OPENAI_API_KEY as its only model credential.
+// Real Pagebot servers and PostgreSQL, with OPENAI_API_KEY as the default model credential.
 // The subprocess intercepts every provider request; no AI credits or real secrets are used.
 const database = process.env.PAGEBOT_TEST_DATABASE_URL;
 const schema = `pagebot_test_${randomBytes(8).toString('hex')}`;
@@ -47,16 +47,16 @@ async function session(id = null) {
   return token;
 }
 
-async function startApp(databaseUrl, actionMode) {
+async function startApp(databaseUrl, actionMode, overrides = {}) {
   const portServer = createServer().listen(0, '127.0.0.1'); await once(portServer, 'listening');
   const port = portServer.address().port; await new Promise(r => portServer.close(r));
   const base = `http://127.0.0.1:${port}`;
   const app = spawn(process.execPath, ['--import', './tests/helpers/local-model.mjs', 'server.js'], {
     cwd: fileURLToPath(new URL('../', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, DATABASE_URL: databaseUrl, PGSSL: 'false', PORT: String(port), INITIAL_PASSWORD: '', ADMIN_TOKEN: ADMIN,
-      ANTHROPIC_API_KEY: '', OPENROUTER_API_KEY: '', OPENAI_API_KEY: 'local-fixture-only', OPENAI_MODEL: '',
+      ANTHROPIC_API_KEY: '', OPENROUTER_API_KEY: '', OPENAI_API_KEY: 'local-fixture-only', OPENAI_MODEL: '', OPENAI_TERRA_MODEL: '', EFFORT: 'low',
       PAGEBOT_MOCK_MODEL_ORIGIN: `http://127.0.0.1:${mock.address().port}`, PAGEBOT_PAGE_ACTION_MODE: actionMode,
-      SYSTEM_PROMPT: 'Test helper.', TIMEZONE: 'UTC' },
+      SYSTEM_PROMPT: 'Test helper.', TIMEZONE: 'UTC', ...overrides },
   });
   apps.push(app);
   let logs = '';
@@ -88,7 +88,13 @@ before(async () => {
       send({ type: 'response.output_item.added', output_index: index, item: item.type === 'message' ? { ...item, content: [] } : item });
       if (item.type === 'message') for (const [i, part] of item.content.entries()) {
         send({ type: 'response.content_part.added', output_index: index, content_index: i, part: { ...part, text: '' } });
-        send({ type: 'response.output_text.delta', output_index: index, content_index: i, delta: part.text });
+        const sendText = delta => send({ type: 'response.output_text.delta', output_index: index, content_index: i, delta });
+        if (spec.pauseAfterText) {
+          const { length, until } = spec.pauseAfterText;
+          sendText(part.text.slice(0, length));
+          await until;
+          sendText(part.text.slice(length));
+        } else sendText(part.text);
       }
       send({ type: 'response.output_item.done', output_index: index, item });
     }
@@ -110,7 +116,11 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
   t.afterEach(() => { script = null; });
   await t.test('Terra presets replace Claude preferences without exposing the key', async () => {
     const boot = (await api('/api/boot')).data;
-    assert.deepEqual(boot.models, [{key:'terra_light',label:'GPT-6.1 Terra Light'},{key:'terra_medium',label:'GPT-6.1 Terra Medium'},{ key: 'openai', label: 'GPT-6 Luna' }]);
+    assert.deepEqual(boot.models.filter(model => model.key !== 'sol_medium').map(({ key, label }) => ({ key, label })), [
+      { key: 'terra_light', label: 'GPT-6.1 Terra Light' },
+      { key: 'terra_medium', label: 'GPT-6.1 Terra Medium' },
+      { key: 'openai', label: 'GPT-6 Luna' },
+    ]);
     assert.equal(boot.prefs.model, 'terra_light');
     assert.ok(!JSON.stringify(boot).includes('local-fixture-only'));
     await api('/api/prefs', { method: 'POST', body: { model: 'openai' } });
@@ -122,6 +132,136 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     assert.deepEqual(calls.at(-1).body.reasoning,{effort:'low'});
     assert.equal(calls.at(-1).url, '/openai');
     assert.equal(calls.at(-1).auth, 'Bearer local-fixture-only');
+  });
+  await t.test('model picker metadata shows public rates and only a bucket for the member’s sample share', async () => {
+    const { data: boot } = await api('/api/boot');
+    const otherModels = boot.models.filter(model => model.key !== 'sol_medium');
+    const terraPrice = { input: 1, cachedInput: 0.05, output: 5, sampleUsd: 0.02 };
+    assert.deepEqual(otherModels, [
+      { key: 'terra_light', label: 'GPT-6.1 Terra Light', tier: 'Smart', automationScore: 56.2, price: terraPrice },
+      { key: 'terra_medium', label: 'GPT-6.1 Terra Medium', tier: 'Smarter', automationScore: 57.8, price: terraPrice },
+      { key: 'openai', label: 'GPT-6 Luna', tier: 'Light', automationScore: 12, price: { input: 0.10, cachedInput: 0.01, output: 0.50, sampleUsd: 0.002 } },
+    ]);
+    const { rows: [sampleUser] } = await db.query(`INSERT INTO users(username,password_hash,status,limit_kind,limit_value,allow_sonnet)
+      VALUES('sample-user','x','trusted','usd',0.08,false) RETURNING id`);
+    const token = await session(Number(sampleUser.id));
+    const { data: member } = await api('/api/boot', { token });
+    assert.deepEqual(member.quota, { pct: 0 });
+    assert.ok(!('limitValue' in member.user) && !('limitKind' in member.user));
+    assert.deepEqual(member.models.filter(model => model.key !== 'sol_medium'), [
+      { ...otherModels[0], locked: false, sampleLimit: '20–50%' },
+      { ...otherModels[1], locked: true, sampleLimit: '20–50%' },
+      { ...otherModels[2], locked: false, sampleLimit: '1–5%' },
+    ]);
+  });
+  await t.test('picker reports exact Muse pricing and leaves custom Terra overrides unranked', async () => {
+    const base = await startApp(db.options.connectionString, undefined, {
+      OPENROUTER_API_KEY: 'local-router-fixture-only', OPENROUTER_MODEL: '', OPENAI_TERRA_MODEL: 'gpt-6.1-terra-fixture', EFFORT: 'high',
+    });
+    const { data: boot } = await api('/api/boot', { base });
+    assert.deepEqual(boot.models.filter(model => model.key.startsWith('terra_')), [
+      { key: 'terra_light', label: 'GPT-6.1 Terra Light' }, { key: 'terra_medium', label: 'GPT-6.1 Terra Medium' },
+    ]);
+    assert.equal(boot.models.find(model => model.key === 'openai').automationScore, 47.8);
+    assert.deepEqual(boot.models.find(model => model.key === 'openrouter'), {
+      key: 'openrouter', label: 'Muse Spark 1.3', tier: 'Budget', price: { input: 0.10, cachedInput: 0.002, output: 0.20, sampleUsd: 0.0014 },
+    });
+    assert.ok(!JSON.stringify(boot).includes('local-router-fixture-only'));
+  });
+  await t.test('Sol requires a grant and its daily caps apply independently of other models', async () => {
+    const { rows: [member] } = await db.query("INSERT INTO users(username,password_hash,status) VALUES('sol-user','x','trusted') RETURNING id");
+    const token = await session(Number(member.id));
+    const base = extendedOrigin;
+    const model = 'sol_medium';
+    const pickerRow = async () => (await api('/api/boot', { base, token })).data.models.find(entry => entry.key === model);
+    const configure = async body => {
+      const response = await api(`/api/admin/users/${member.id}`, { base, admin: true, method: 'POST', body });
+      assert.equal(response.status, 200, JSON.stringify(response.data));
+    };
+    let start = calls.length;
+    const locked = await pickerRow();
+    assert.equal(locked.locked, true);
+    assert.equal(locked.tier, 'Smartest');
+    assert.equal(locked.automationScore, 62.6);
+    assert.deepEqual(locked.price, { input: 2, cachedInput: 0.10, output: 10, sampleUsd: 0.04 });
+    assert.equal((await chat({ model }, { base, token })).status, 403);
+    assert.equal(calls.length, start);
+
+    await configure({ allowSol: true, solLimitKind: 'tokens', solLimitValue: 10_000, limitKind: 'tokens', limitValue: 30_000 });
+    const unlocked = await pickerRow();
+    assert.equal(unlocked.locked, false);
+    assert.deepEqual(unlocked.modelQuota, { pct: 0 });
+    script = () => ({ usage: { input_tokens: 10_000, output_tokens: 10 } });
+    assert.equal((await chat({ model: 'terra_light' }, { base, token })).done?.model, 'GPT-6.1 Terra Light');
+    start = calls.length;
+    script = () => calls.length === start + 1 ? {
+      output: [tool('find', { query: 'Sample labels' })],
+      usage: { input_tokens: 3_000, input_tokens_details: { cached_tokens: 1_000 }, output_tokens: 100 },
+    } : {
+      output: [text('Found them.')],
+      usage: { input_tokens: 6_800, input_tokens_details: { cached_tokens: 1_500 }, output_tokens: 100 },
+    };
+    const ran = await chat({ model, actions: true }, {
+      base, token,
+      onAct: async e => assert.equal((await api('/api/chat/act', { base, token, method: 'POST', body: {
+        id: e.id, result: { text: 'Sample labels [ref_1]' },
+      } })).status, 200),
+    });
+    assert.equal(ran.done?.model, unlocked.label, JSON.stringify(ran));
+    assert.deepEqual(ran.done.modelQuota, { pct: 100 });
+    assert.deepEqual(calls.slice(start).map(({ body }) => [body.model, body.reasoning.effort]), [
+      ['gpt-6.1-sol', 'medium'], ['gpt-6.1-sol', 'medium'],
+    ]);
+    const { rows: [saved] } = await db.query(`SELECT model, input_tokens, output_tokens, cost_usd FROM messages
+      WHERE conversation_id=$1 AND role='assistant'`, [ran.done.conversationId]);
+    assert.deepEqual(saved, { model: 'gpt-6.1-sol', input_tokens: 9_800, output_tokens: 200, cost_usd: '0.016850' });
+    const accounts = (await api('/api/admin/users', { base, admin: true })).data.users;
+    const account = accounts.find(account => account.id === Number(member.id));
+    assert.equal(account.allowSol, true);
+    assert.equal(account.solLimitKind, 'tokens');
+    assert.equal(account.solLimitValue, 10_000);
+    assert.deepEqual(account.solToday, { tokens: 10_000, usd: 0.01685 });
+
+    script = null;
+    start = calls.length;
+    const tokenCap = await chat({ model }, { base, token });
+    assert.equal(tokenCap.status, 429);
+    assert.deepEqual(tokenCap.error.modelQuota, { pct: 100 });
+    assert.deepEqual((await pickerRow()).modelQuota, { pct: 100 });
+    assert.equal(calls.length, start);
+    await configure({ solLimitKind: 'usd', solLimitValue: 0.01 });
+    const dollarCap = await chat({ model }, { base, token });
+    assert.equal(dollarCap.status, 429);
+    assert.deepEqual(dollarCap.error.modelQuota, { pct: 100 });
+    assert.equal(calls.length, start);
+    assert.equal((await chat({ model: 'terra_light' }, { base, token })).done?.model, 'GPT-6.1 Terra Light');
+
+    await configure({ solLimitKind: 'tokens', solLimitValue: 20_000, limitKind: 'none' });
+    start = calls.length;
+    script = () => ({
+      output: [tool('form_input', { target: { type: 'ref', ref: 'ref_1' }, value: 'Changed label' })],
+      usage: { input_tokens: 7_000, output_tokens: 100 },
+    });
+    const limitedAction = await chat({ model, actions: true }, {
+      base, token,
+      onAct: e => api('/api/chat/act', { base, token, method: 'POST', body: { id: e.id, denied: true } }),
+    });
+    assert.ok(limitedAction.done, JSON.stringify(limitedAction));
+    assert.ok(limitedAction.events.every(event => event.t !== 'act'));
+    assert.equal(calls.length, start + 1);
+
+    script = null;
+    await configure({ solLimitKind: 'none' });
+    assert.equal((await chat({ model }, { base, token })).done?.modelQuota, null);
+    await configure({ allowSol: false });
+    assert.equal((await pickerRow()).locked, true);
+    assert.equal((await chat({ model }, { base, token })).status, 403);
+
+    await configure({ allowSol: true, limitKind: 'tokens', limitValue: 10_000 });
+    start = calls.length;
+    assert.equal((await chat({ model }, { base, token })).status, 429);
+    assert.equal((await chat({ model: 'terra_light' }, { base, token })).status, 429);
+    assert.equal(calls.length, start);
   });
   await t.test('Terra Medium sends medium effort and respects the migrated account permission',async()=>{
     await api('/api/prefs',{method:'POST',body:{model:'terra_medium'}});
@@ -198,6 +338,78 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     assert.equal(calls.at(-1).body.input.at(-1).output[1].type, 'input_image');
     const saved = (await db.query("SELECT steps FROM messages WHERE conversation_id=$1 AND role='assistant'", [result.done.conversationId])).rows[0];
     assert.equal(JSON.parse(saved.steps).length, 3);
+  });
+  await t.test('admin live chats show partial and final text while keeping attached context private', async () => {
+    const base = extendedOrigin, path = '/api/admin/live-chats';
+    for (const token of [user, owner, null]) assert.equal((await api(path, { base, token })).status, 401);
+
+    const { rows: [member] } = await db.query("INSERT INTO users(username,password_hash,status) VALUES('live-user','x','trusted') RETURNING id");
+    const token = await session(Number(member.id));
+    const filename = 'live-attachment-fixture.pdf', pdfText = 'Live document body fixture';
+    const pdf = `%PDF-1.4\n1 0 obj <</Type /Page>> endobj\n% ${pdfText}\n%%EOF`;
+    const upload = await fetch(`${base}/api/pdf?name=${filename}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/pdf' }, body: pdf,
+    });
+    assert.equal(upload.status, 200);
+    const { id: pdfId } = await upload.json();
+    const page = { url: 'https://live-fixture.example/path', title: 'Live page title fixture', text: 'Live page text fixture' };
+    const selection = 'Live highlighted selection fixture';
+    const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const toolText = 'Live tool output fixture', toolNote = 'Live action note fixture';
+    const context = [...Object.values(page), selection, image.split(',')[1], filename, Buffer.from(pdf).toString('base64'), toolText];
+    const question = 'Can you summarize the sample paragraph?';
+    const partial = 'The paragraph describes ', reply = partial + 'the example workflow.';
+    const start = calls.length;
+    let resume;
+    const until = new Promise(resolve => { resume = resolve; });
+    script = () => calls.length === start + 1 ? { output: [tool('find', { query: 'sample paragraph' })] }
+      : { output: [text(reply)], pauseAfterText: { length: partial.length, until } };
+
+    const liveChat = async () => {
+      const response = await api(path, { base, token: null, admin: true });
+      assert.equal(response.status, 200, JSON.stringify(response.data));
+      const safePayload = JSON.stringify(response.data);
+      for (const fixture of [...context, pdfText, toolNote]) {
+        assert.ok(!safePayload.includes(fixture), `Admin live chats exposed ${fixture}`);
+      }
+      return response.data.chats.find(entry => entry.question === question);
+    };
+    const pending = chat({ message: question, page, selection, image, pdf: pdfId, actions: true }, {
+      base, token,
+      onAct: async e => {
+        assert.equal(e.name, 'find');
+        const action = await api('/api/chat/act', { base, token, method: 'POST', body: {
+          id: e.id, result: { text: toolText }, note: toolNote,
+        } });
+        assert.equal(action.status, 200);
+      },
+    });
+    let active, result;
+    try {
+      for (let i = 0; i < 100; i++) {
+        active = await liveChat();
+        if (active?.status === 'replying' && active.reply === partial) break;
+        await new Promise(resolve => setTimeout(resolve, 30));
+      }
+      assert.equal(active?.status, 'replying');
+      assert.equal(active.reply, partial);
+      assert.equal(active.name, 'live-user');
+      assert.ok(active.id);
+      assert.ok(new Date(active.updatedAt) >= new Date(active.startedAt));
+    } finally {
+      resume();
+      result = await pending;
+    }
+
+    assert.ok(result.done, JSON.stringify(result));
+    const finished = await liveChat();
+    assert.equal(finished.id, active.id);
+    assert.equal(finished.model, result.done.model);
+    assert.equal(finished.status, 'complete');
+    assert.equal(finished.reply, reply);
+    assert.deepEqual(Object.keys(finished).sort(), ['id', 'model', 'name', 'question', 'reply', 'startedAt', 'status', 'updatedAt']);
+    const input = JSON.stringify(calls[start + 1].body.input);
+    for (const fixture of context) assert.ok(input.includes(fixture), fixture);
   });
   await t.test('batching reaches the same page state with fewer Responses requests and bytes', async t => {
     const inspect = { name: 'read_page', input: { filter: 'interactive' } };
@@ -378,11 +590,12 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
   });
   await t.test('stopping during batch approval preserves earlier edits and clears the pending action', async () => {
     const start = calls.length, controller = new AbortController();
+    const question = 'Update the sample labels before I stop the task.';
     const actions = Array.from({ length: 3 }, (_, i) => ({
       name: 'form_input', input: { target: { type: 'ref', ref: `ref_${i + 1}` }, value: `Label ${i + 1}` },
     }));
     script = () => ({ output: calls.length === start + 1 ? [tool('browser_batch', { actions })] : [text('Unexpected continuation.')] });
-    const result = await chat({ actions: true }, {
+    const result = await chat({ actions: true, message: question }, {
       base: extendedOrigin,
       signal: controller.signal,
       onAct: async e => {
@@ -401,13 +614,19 @@ test('OpenAI end-to-end integration', { skip: !database && 'Set PAGEBOT_TEST_DAT
     assert.deepEqual(dispatched.map(e => e.input.target.ref), ['ref_1', 'ref_2']);
     assert.equal(result.done, undefined);
     const { conversationId } = result.events.find(e => e.t === 'id');
-    let saved;
+    let saved, stopped;
     for (let i = 0; i < 100; i++) {
       saved = (await db.query("SELECT incomplete, steps FROM messages WHERE conversation_id=$1 AND role='assistant'", [conversationId])).rows[0];
-      if (saved) break;
+      if (saved) {
+        const live = await api('/api/admin/live-chats', { base: extendedOrigin, token: null, admin: true });
+        assert.equal(live.status, 200);
+        stopped = live.data.chats.find(entry => entry.question === question);
+        if (stopped?.status === 'stopped') break;
+      }
       await new Promise(resolve => setTimeout(resolve, 30));
     }
     assert.ok(saved?.incomplete, 'The stopped answer should be saved as incomplete');
+    assert.equal(stopped?.status, 'stopped');
     assert.deepEqual(JSON.parse(saved.steps), [
       { tool: 'form_input', text: 'Edited Label 1', outcome: 'done' },
       { tool: 'form_input', text: 'Set a field', outcome: 'failed' },

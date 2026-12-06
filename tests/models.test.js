@@ -5,7 +5,8 @@ import { responseParams } from '../lib/openai.js';
 
 test('Terra replaces Claude and public metadata contains no credentials', () => {
   const models=configuredModels({ANTHROPIC_API_KEY:'old-secret',OPENAI_API_KEY:'openai-secret'});
-  assert.deepEqual(Object.keys(models),['terra_light','terra_medium','openai']);
+  assert.deepEqual(Object.keys(models),['terra_light','terra_medium','sol_medium','openai']);
+  assert.deepEqual(models.sol_medium, { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol Medium', effort: 'medium', openai: true });
   assert.ok(Object.values(models).every(m=>!m.id.startsWith('claude')));
   assert.ok(!JSON.stringify(models).includes('secret'));
   assert.equal(migrateModelKey('haiku'),'terra_light');

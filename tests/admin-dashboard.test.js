@@ -21,7 +21,7 @@ after(async () => { await browser?.close(); });
 // phone: 390x844 with touch; waiting: how many people are left waiting to be let in (the fixture has 5)
 // size: another viewport ({ width, height, touch }); dark: the dark colour scheme; clock: a clock the test can run forward;
 // hold: a path whose answer waits until the test calls state.release()
-async function dashboard(t, { hash = '#overview', phone = false, empty = false, waiting, failOnce, size, dark = false, clock = false, hold, openai = false } = {}) {
+async function dashboard(t, { hash = '#overview', phone = false, empty = false, waiting, failOnce, size, dark = false, clock = false, hold, openai = false, liveChats } = {}) {
   const touch = phone || !!size?.touch;
   const context = await browser.newContext({
     viewport: size ? { width: size.width, height: size.height } : phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, isMobile: touch, hasTouch: touch,
@@ -34,13 +34,15 @@ async function dashboard(t, { hash = '#overview', phone = false, empty = false, 
   const api = makeAdminApi({ empty });
   if (waiting != null) for (const u of api.users.filter(x => x.status === 'pending').slice(waiting)) api.users.splice(api.users.indexOf(u), 1);
   let release; const held = new Promise(r => { release = r; });
-  const state = { errors: [], writes: [], dialogs: [], fail: failOnce ? new Set([failOnce]) : new Set(), release };
+  const state = { errors: [], writes: [], dialogs: [], liveReads: [], fail: failOnce ? new Set([failOnce]) : new Set(), release };
   t.after(async () => { await context.close(); assert.deepEqual(state.errors, [], 'no page errors, native dialogs or unexpected requests'); });
   await context.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url()), method = req.method();
     if (url.origin !== ORIGIN) { state.errors.push('request left the fixture: ' + url.href); return route.abort(); }
     if (url.pathname === '/admin') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
+    if (url.pathname === '/api/admin/live-chats') state.liveReads.push({ method, token: req.headers()['x-admin-token'] });
     if (state.fail.has(url.pathname)) { state.fail.delete(url.pathname); return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); }
+    if (url.pathname === '/api/admin/live-chats' && method === 'GET' && liveChats) return route.fulfill({ json: { chats: liveChats() } });
     if (hold && url.pathname === hold) await held;
     let body = null; try { body = req.postDataJSON(); } catch {}
     if (method !== 'GET') {
@@ -48,6 +50,14 @@ async function dashboard(t, { hash = '#overview', phone = false, empty = false, 
       const m = url.pathname.match(/^\/api\/admin\/users\/(\d+)$/), u = m && api.users.find(x => x.id === +m[1]);
       if (u && method === 'DELETE') api.users.splice(api.users.indexOf(u), 1); // a request turned down, or an account deleted
       else if (u && body?.status) u.status = body.status;
+      if (u && method === 'POST' && typeof body?.allowSol === 'boolean') {
+        u.allowSol = body.allowSol;
+        u.solToday ??= { tokens: 0, usd: 0 };
+        if (body.solLimitKind != null) {
+          u.solLimitKind = body.solLimitKind === 'none' ? null : body.solLimitKind;
+          u.solLimitValue = body.solLimitValue;
+        }
+      }
     }
     const r = api.handle(method, url.pathname, url.searchParams, body, req.headers());
     if (r && openai) {
@@ -81,6 +91,76 @@ browserTest('Luna has its own usage series and model filter in the admin dashboa
   assert.equal(await page.locator('#aModel').inputValue(), 'openai');
   assert.equal(await page.locator('#aModel option[value=openai]').textContent(), 'GPT-6 Luna');
   assert.equal(await page.locator('#aModel option[value=openai]').getAttribute('hidden'), null);
+});
+
+browserTest('Live chats show plain-text progress and poll only while visible in Activity', async t => {
+  let chats = [];
+  const { page, state } = await dashboard(t, {
+    hash: '#activity', phone: true, clock: true, liveChats: () => chats, failOnce: '/api/admin/live-chats',
+  });
+  const view = page.getByRole('group', { name: 'Activity view' });
+  const notice = page.locator('#liveNotice');
+  const live = page.locator('#activityLive');
+  assert.equal(await view.getByRole('button', { name: 'History' }).getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(state.liveReads, []);
+  await view.getByRole('button', { name: 'Live chats' }).click();
+  await notice.filter({ hasText: 'Couldn’t refresh live chats' }).waitFor();
+  await page.clock.fastForward(2100);
+  await notice.filter({ hasText: 'No chats are active right now' }).waitFor();
+  assert.equal(await page.locator('#activityHistory').isVisible(), false);
+
+  const question = '<img src=x onerror="alert(1)"> What changed?';
+  const draft = 'Partial answer\n'.repeat(70);
+  const chat = { id: 'x', name: 'Test reader', model: 'GPT-6.1 Terra Light', question,
+    reply: draft, status: 'replying', startedAt: new Date(NOW).toISOString(), updatedAt: new Date(NOW).toISOString() };
+  chats = [chat];
+  await page.clock.fastForward(2100);
+  const card = live.getByRole('article');
+  await card.getByText('Replying', { exact: true }).waitFor();
+  assert.equal(await card.getByRole('region', { name: 'Question' }).textContent(), question);
+  assert.equal(await card.locator('img').count(), 0);
+  assert.match(await card.innerText(), /Test reader.*GPT-6\.1 Terra Light/s);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  const answer = card.getByRole('region', { name: 'Answer' });
+  await answer.evaluate(el => { el.scrollTop = 25; el.dataset.test = 'same-element'; });
+  chats = [{ ...chat, status: 'complete', reply: draft + 'Finished.' }];
+  await page.clock.fastForward(2100);
+  await card.getByText('Complete', { exact: true }).waitFor();
+  assert.equal(await answer.textContent(), draft + 'Finished.');
+  assert.deepEqual(await answer.evaluate(el => [el.scrollTop, el.dataset.test]), [25, 'same-element']);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const beforeHidden = state.liveReads.length;
+  await page.clock.fastForward(5000);
+  assert.equal(state.liveReads.length, beforeHidden);
+  await page.evaluate(() => {
+    delete document.visibilityState;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  chats = [];
+  await page.clock.fastForward(2100);
+  await notice.filter({ hasText: 'No chats are active right now' }).waitFor();
+
+  await page.getByRole('tab', { name: 'Devices' }).click();
+  assert.equal(await live.isVisible(), false);
+  const beforeLeave = state.liveReads.length;
+  await page.clock.fastForward(5000);
+  assert.equal(state.liveReads.length, beforeLeave);
+  chats = [chat];
+  await page.getByRole('tab', { name: 'Activity' }).click();
+  await card.getByText('Replying', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Lock', exact: true }).click();
+  await page.getByRole('button', { name: 'Open my dashboard' }).waitFor();
+  assert.equal(await page.locator('#liveChats article').count(), 0);
+  const beforeLock = state.liveReads.length;
+  await page.clock.fastForward(5000);
+  assert.equal(state.liveReads.length, beforeLock);
+  assert.ok(state.liveReads.every(r => r.method === 'GET' && r.token === TOKEN));
+  assert.deepEqual(state.writes, []);
 });
 
 browserTest('Overview opens on what needs doing: the people waiting, appeals and anyone at their limit, before the numbers', async t => {
@@ -178,6 +258,74 @@ browserTest('the person panel puts Account first, explains the five ways to stop
   await toast(page).getByRole('button', { name: 'Undo' }).click();
   await page.waitForFunction(() => /back on/.test(document.querySelector('#toast').textContent));
   assert.deepEqual(state.writes.map(w => w.body), [{ status: 'blocked' }, { status: 'trusted' }]);
+});
+
+browserTest('the person panel grants Sol access with a separate daily limit and keeps that limit when access is paused', async t => {
+  const { page, api, state } = await dashboard(t, { hash: '#people' });
+  const account = api.users.find(u => u.name === 'dev.patel');
+  const row = page.locator('#peopleTbl tbody tr', { hasText: account.name });
+  await row.locator('td').nth(1).click();
+  const drawer = page.locator('#drawer');
+  await drawer.locator('svg').first().waitFor();
+  const access = drawer.getByRole('checkbox', { name: 'GPT-6.1 Sol Medium' });
+  const choice = drawer.getByRole('group', { name: 'Kind of Sol daily limit' });
+  const limit = drawer.getByRole('spinbutton', { name: 'Sol daily limit', exact: true });
+  const save = drawer.getByRole('button', { name: 'Save', exact: true });
+  const saved = drawer.locator('#dwFlash').filter({ hasText: 'Saved.' });
+  assert.equal(await access.isChecked(), false);
+  assert.equal(await choice.isVisible(), false);
+
+  await access.check();
+  await choice.getByRole('button', { name: 'Dollars' }).click();
+  assert.equal(await limit.isVisible(), true);
+  assert.match(await drawer.innerText(), /Sol usage also counts toward the account’s overall daily limit/);
+  await limit.fill('0.05');
+  await save.click();
+  await saved.waitFor();
+  assert.deepEqual(state.writes.at(-1), { method: 'POST', path: `/api/admin/users/${account.id}`, body: {
+    limitKind: 'usd', limitValue: 0.5, allowSonnet: account.allowSonnet, allowSol: true, solLimitKind: 'usd', solLimitValue: 0.05,
+    allowWeb: account.allowWeb, allowPdf: account.allowPdf, allowActions: account.allowActions, adminNote: account.adminNote,
+  } });
+  assert.equal(await limit.inputValue(), '0.05');
+  assert.match(await row.locator('.acc').innerText(), /Sol Medium/);
+  assert.match(await drawer.innerText(), /Sol Medium today · .* of \$0\.05/);
+
+  await access.uncheck();
+  await save.click();
+  await row.locator('.acc').filter({ hasNotText: 'Sol Medium' }).waitFor();
+  assert.equal(state.writes.at(-1).body.allowSol, false);
+  assert.equal('solLimitKind' in state.writes.at(-1).body, false);
+  await access.check();
+  assert.equal(await limit.inputValue(), '0.05');
+  await choice.getByRole('button', { name: 'No limit' }).click();
+  assert.equal(await limit.isVisible(), false);
+  await save.click();
+  await row.locator('.acc').filter({ hasText: 'Sol Medium' }).waitFor();
+  assert.equal(state.writes.at(-1).body.solLimitKind, 'none');
+  assert.equal(state.writes.at(-1).body.solLimitValue, null);
+});
+
+browserTest('People can grant and remove Sol access for the selected accounts on a phone', async t => {
+  const { page, api, state } = await dashboard(t, { hash: '#people', phone: true });
+  const selected = ['sam.w', 'kofi'];
+  const accounts = selected.map(name => api.users.find(u => u.name === name));
+  const other = api.users.find(u => u.name === 'maya');
+  const bulk = page.locator('#bulk');
+  assert.equal(await bulk.isVisible(), false);
+  for (const name of selected) await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  await bulk.getByRole('button', { name: 'Can use…', exact: true }).click();
+  const permissions = page.locator('#bulkUse');
+  assert.match(await permissions.innerText(), /Open a person’s account to set their separate Sol daily limit/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  for (const [label, allowSol] of [['Allow', true], ['Take away', false]]) {
+    const action = `${label} GPT-6.1 Sol Medium`;
+    await permissions.getByRole('button', { name: action, exact: true }).click();
+    await toast(page).filter({ hasText: `${action}: done for 2 people.` }).waitFor();
+    assert.deepEqual(state.writes.splice(0), accounts.map(account => ({ method: 'POST', path: `/api/admin/users/${account.id}`, body: { allowSol } })));
+    assert.ok(accounts.every(account => account.allowSol === allowSol));
+    assert.equal(other.allowSol, undefined);
+  }
 });
 
 browserTest('unsaved changes in Settings and “New people start with” survive the refresh', async t => {

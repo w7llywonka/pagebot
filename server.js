@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readRouterStream } from './lib/router-stream.js';
 import { createOpenAI, PAGE_ACTION_BATCH, PAGE_ACTION_BATCH_MAX, PAGE_ACTION_BATCH_TOOLS } from './lib/openai.js';
-import { configuredModels, migrateModelKey } from './lib/models.js';
+import { configuredModels, migrateModelKey, pickerBenchmark } from './lib/models.js';
 import { createPages, sendEncoded, sendJson, shortHash } from './lib/delivery.js';
 import { sendExtensionZip } from './lib/extension-package.js';
 
@@ -21,6 +21,8 @@ const PORT = process.env.PORT || 3000;
 // update: panels opened from an older bookmark then send people to the homepage to drag the new one.
 const VERSION = 25; // 25: Galaxy uses the Hubble NGC 2775 disk; 24: denser Cat glyphs; 23: stationary portrait; 22: Terra presets; 21: orbiting Galaxy; 20: action cursor removed; 18: full page; 13: minimized pets.
 const MODELS = configuredModels(process.env);
+const SOL_MODEL_PATTERN = '^(openai/)?gpt-6[.]1-sol(-[0-9]{8}|-[0-9]{4}-[0-9]{2}-[0-9]{2})?$';
+const SOL_MODEL = new RegExp(SOL_MODEL_PATTERN);
 const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
 // An optional extra model runs on OpenRouter credits when its key is configured.
 const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY || '';
@@ -44,6 +46,7 @@ const PRICES = {
   'claude-sonnet-5': { in: 2, write: 2.50, read: 0.20, out: 10 },
   'gpt-6-luna': { in: 0.10, write: 0.125, read: 0.01, out: 0.50, long: { over: 272_000, in: 0.20, write: 0.25, read: 0.02, out: 0.75 } },
   'gpt-6.1-terra': { in: 1, write: 1.25, read: .05, out: 5, long: { over: 272_000, in: 2, write: 2.50, read: .10, out: 7.50 } },
+  'gpt-6.1-sol': { in: 2, write: 2.50, read: 0.10, out: 10, long: { over: 272_000, in: 4, write: 5, read: 0.20, out: 15 } },
   // OpenRouter's price (October 2026). OpenRouter reports what each answer actually cost; this is for estimates.
   'meta/muse-spark-1.3-contributor': { in: 0.10, write: 0.10, read: 0.002, out: 0.20 },
 };
@@ -144,6 +147,9 @@ CREATE TABLE IF NOT EXISTS users (
   last_seen TIMESTAMPTZ
 );
 CREATE UNIQUE INDEX IF NOT EXISTS users_name_idx ON users (lower(username));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS allow_sol BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS sol_limit_kind TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS sol_limit_value NUMERIC;
 CREATE TABLE IF NOT EXISTS site_memories (
   id BIGSERIAL PRIMARY KEY,
   user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
@@ -448,14 +454,29 @@ async function loadConfig() {
     accountDefaults: { ...DEFAULT_ACCOUNT, ...cleanAccountDefaults(parseJSON(s.account_defaults)) },
   };
 }
-const modelList = () => Object.entries(MODELS).map(([key, m]) => ({ key, label: m.label }));
+// A fixed sample lets the picker compare models without exposing an account's limit or actual spend.
+const MODEL_SAMPLE = { input_tokens: 10_000, output_tokens: 2_000 };
+const MODEL_SAMPLE_SHARES = [[1, '<1%'], [5, '1–5%'], [20, '5–20%'], [50, '20–50%'], [100, '50–100%']];
+function modelList(user) {
+  return Object.entries(MODELS).map(([key, model]) => {
+    const benchmark = pickerBenchmark(model.id, model.effort || EFFORT);
+    const rate = Object.hasOwn(PRICES, model.id) ? PRICES[model.id] : null;
+    const price = rate && { input: rate.in, cachedInput: rate.read, output: rate.out, sampleUsd: tokenCost(model.id, MODEL_SAMPLE) };
+    const sample = user?.limitKind === 'tokens' ? MODEL_SAMPLE.input_tokens + MODEL_SAMPLE.output_tokens : price?.sampleUsd;
+    const share = user?.limitValue > 0 && user.limitKind && sample != null ? sample / user.limitValue * 100 : null;
+    const sampleLimit = share == null ? null : (MODEL_SAMPLE_SHARES.find(([below]) => share < below)?.[1] ?? '100%+');
+    return { key, label: model.label, ...benchmark, ...(price && { price }), ...(sampleLimit && { sampleLimit }) };
+  });
+}
 
 // ---------- accounts ----------
 function toUser(r) {
   return {
     id: Number(r.id), name: r.username, status: r.status, note: r.note || '', adminNote: r.admin_note || '',
     limitKind: r.limit_kind || null, limitValue: r.limit_value == null ? null : Number(r.limit_value),
-    allowSonnet: r.allow_sonnet, allowWeb: r.allow_web, allowPdf: r.allow_pdf !== false, allowActions: r.allow_actions !== false, prefs: parseJSON(r.prefs),
+    allowSonnet: r.allow_sonnet, allowSol: r.allow_sol === true, solLimitKind: r.sol_limit_kind || null,
+    solLimitValue: r.sol_limit_value == null ? null : Number(r.sol_limit_value),
+    allowWeb: r.allow_web, allowPdf: r.allow_pdf !== false, allowActions: r.allow_actions !== false, prefs: parseJSON(r.prefs),
     createdAt: r.created_at, approvedAt: r.approved_at, lastSeen: r.last_seen,
     passcode: !!r.passcode_hash, lockMinutes: LOCK_CHOICES.includes(Number(r.lock_minutes)) ? Number(r.lock_minutes) : 15,
     annSeen: Number(r.ann_seen) || 0, banId: r.ban_id == null ? null : Number(r.ban_id),
@@ -463,14 +484,16 @@ function toUser(r) {
   };
 }
 // what the panel shows for an account (never the owner's private note)
-const publicUser = u => ({ name: u.name, status: u.status, allowSonnet: u.allowSonnet, allowWeb: u.allowWeb, allowPdf: u.allowPdf, allowActions: u.allowActions, passcode: u.passcode, lockMinutes: u.lockMinutes });
+const publicUser = u => ({ name: u.name, status: u.status, allowSonnet: u.allowSonnet, allowSol: u.allowSol, allowWeb: u.allowWeb, allowPdf: u.allowPdf, allowActions: u.allowActions, passcode: u.passcode, lockMinutes: u.lockMinutes });
 // an account with a passcode locks after its own idle time, like the owner's panel
 const userLockMinutes = u => u?.passcode ? u.lockMinutes : 0;
+const modelLocked = (key, u) => !!u && ((key === 'terra_medium' && !u.allowSonnet) || (SOL_MODEL.test(MODELS[key]?.id) && !u.allowSol));
+const defaultModelFor = u => [DEFAULT_MODEL, ...Object.keys(MODELS)].find(key => !modelLocked(key, u)) || DEFAULT_MODEL;
 // accounts get their own theme/model/web/answer length; their answer length can't go past the owner's limit
 function prefsFor(cfg, u) {
   if (!u) return cfg.prefs;
   const p = { ...DEFAULT_PREFS, theme: cfg.prefs.theme, ...cleanPrefs(u.prefs) };
-  if (!u.allowSonnet && p.model === 'terra_medium') p.model = DEFAULT_MODEL;
+  if (modelLocked(p.model, u)) p.model = defaultModelFor(u);
   if (!u.allowWeb) p.web = false;
   if (!u.allowActions) p.actions = false;
   return p;
@@ -480,21 +503,31 @@ function limitsFor(cfg, u) {
   const mine = u ? clampInt(u.prefs.maxTokens ?? cfg.limits.maxTokens, LIMIT_RANGES.maxTokens[0], cap) : cfg.limits.maxTokens;
   return { ...cfg.limits, maxTokens: mine, maxTokensCap: cap };
 }
-const modelsFor = u => modelList().map(m => ({ ...m, locked: !!u && m.key === 'terra_medium' && !u.allowSonnet }));
+function modelsFor(u, used) {
+  const modelQuota = quotaOut(u, quota(u.solLimitKind, u.solLimitValue, used?.sol));
+  return modelList(u).map(m => {
+    const locked = modelLocked(m.key, u);
+    return { ...m, locked, ...(!locked && modelQuota && SOL_MODEL.test(MODELS[m.key].id) && { modelQuota }) };
+  });
+}
 
 const todayStartSQL = `date_trunc('day', now() AT TIME ZONE $2) AT TIME ZONE $2`;
-async function usageToday(userId) {
-  const r = await pool.query(
+const solUsageSQL = `model ~ '${SOL_MODEL_PATTERN}'`;
+async function usageToday(userId, includeSol = false) {
+  const sol = includeSol ? `, SUM(input_tokens + output_tokens) FILTER (WHERE ${solUsageSQL}) AS sol_tokens,
+       SUM(cost_usd) FILTER (WHERE ${solUsageSQL}) AS sol_usd` : '';
+  const { rows: [r] } = await pool.query(
     `SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint AS tokens, COALESCE(SUM(cost_usd), 0)::float8 AS usd,
-       COUNT(*) FILTER (WHERE role = 'user')::int AS questions
+       COUNT(*) FILTER (WHERE role = 'user')::int AS questions${sol}
      FROM messages WHERE user_id = $1 AND created_at >= ${todayStartSQL}`, [userId, TIMEZONE]);
-  return { tokens: Number(r.rows[0].tokens), usd: Number(r.rows[0].usd), questions: r.rows[0].questions };
+  return { tokens: Number(r.tokens), usd: Number(r.usd), questions: r.questions,
+    sol: { tokens: Number(r.sol_tokens) || 0, usd: Number(r.sol_usd) || 0 } };
 }
 // how much of today's limit an account has used (null when it has no limit)
-function quota(u, used) {
-  if (!u?.limitKind) return null;
-  const spent = u.limitKind === 'usd' ? used.usd : used.tokens;
-  return { kind: u.limitKind, limit: u.limitValue, used: spent, left: Math.max(0, u.limitValue - spent) };
+function quota(kind, limit, used) {
+  if (!kind || !used) return null;
+  const spent = kind === 'usd' ? used.usd : used.tokens;
+  return { kind, limit, used: spent, left: Math.max(0, limit - spent) };
 }
 // What gets SENT: accounts only ever see a percentage of their limit (never tokens or dollars, nor the limit itself);
 // the exact numbers above still drive the checks. Whole numbers, 0.01-0.99 for "under 1%", 99 until the limit is really
@@ -842,9 +875,10 @@ app.get('/api/boot', limit(60, 'boot'), async (req, res) => {
   }
   if (u.status === 'trusted') {
     // nothing here waits on anything else here (today's usage is only read for accounts that have a limit to show it against)
-    const [, a, used, commands] = await together(device, currentAnnouncement, !!u.limitKind && (() => usageToday(u.id)), () => listCommands(u.id));
+    const solCapped = u.allowSol && !!u.solLimitKind;
+    const [, a, used, commands] = await together(device, currentAnnouncement, !!(u.limitKind || solCapped) && (() => usageToday(u.id, solCapped)), () => listCommands(u.id));
     Object.assign(out, {
-      prefs: prefsFor(cfg, u), limits: limitsFor(cfg, u), models: modelsFor(u), quota: quotaOut(u, quota(u, used)),
+      prefs: prefsFor(cfg, u), limits: limitsFor(cfg, u), models: modelsFor(u, used), quota: quotaOut(u, quota(u.limitKind, u.limitValue, used)),
       announcement: a && a.id > u.annSeen ? a : null, restriction: u.restriction ? publicBan(u.restriction) : null,
       commands, commandLimits: COMMAND_LIMITS, // slash commands
     });
@@ -980,7 +1014,7 @@ app.post('/api/prefs', limit(60, 'prefs'), auth, async (req, res) => {
     return res.json({ prefs: cfg.prefs, limits: limitsFor(cfg, null) });
   }
   const p = cleanPrefs(b);
-  if (p.model === 'terra_medium' && !u.allowSonnet) delete p.model;
+  if (p.model && modelLocked(p.model, u)) delete p.model;
   if (p.web && !u.allowWeb) delete p.web;
   if (p.actions && !u.allowActions) delete p.actions;
   if (b.maxTokens != null) {
@@ -1193,6 +1227,7 @@ You can search the web with the web_search tool. The current date is ${today()}.
 function modelLabel(id) {
   if (/^gpt-6\.1-terra(?:-|$)/.test(String(id || ''))) return 'GPT-6.1 Terra';
   for (const m of Object.values(MODELS)) if (m.id === id) return m.label;
+  if (SOL_MODEL.test(id)) return 'GPT-6.1 Sol';
   const s = String(id || '');
   if (/^gpt-/.test(s)) return s.replace(/^gpt/, 'GPT').replace(/-([a-z])/g, (_, c) => ' ' + c.toUpperCase());
   if (s.includes('/')) return s.split('/').pop().split(/[-_]/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
@@ -1200,7 +1235,7 @@ function modelLabel(id) {
   return name ? name[0].toUpperCase() + name.slice(1) + (v.length ? ' ' + v.join('.') : '') : 'Claude';
 }
 
-const priceFor = id => PRICES[id] || (/^gpt-6\.1-terra(?:-|$)/.test(id) ? PRICES['gpt-6.1-terra'] : /^gpt-6-luna(?:-|$)/.test(id) ? PRICES['gpt-6-luna'] : /haiku/.test(id) ? PRICES['claude-haiku-5-5'] : /sonnet-5$/.test(id) ? PRICES['claude-sonnet-5'] : PRICES['claude-sonnet-5-5']);
+const priceFor = id => PRICES[id] || (SOL_MODEL.test(id) ? PRICES['gpt-6.1-sol'] : /^gpt-6\.1-terra(?:-|$)/.test(id) ? PRICES['gpt-6.1-terra'] : /^gpt-6-luna(?:-|$)/.test(id) ? PRICES['gpt-6-luna'] : /haiku/.test(id) ? PRICES['claude-haiku-5-5'] : /sonnet-5$/.test(id) ? PRICES['claude-sonnet-5'] : PRICES['claude-sonnet-5-5']);
 function tokenCost(model, x) {
   let p = priceFor(model);
   const prompt = (x.input_tokens || 0) + (x.cache_read_input_tokens || 0) + (x.cache_creation_input_tokens || 0);
@@ -1442,6 +1477,7 @@ function stepsNote(json) {
   return `[Page actions I took in this answer: ${s.slice(0, ACT_EXTENDED_MAX).map((x, i) => `${i + 1}. ${clip(x?.text, 200)} (${how[x?.outcome] || 'didn’t work'})`).join('; ')}]\n\n`;
 }
 const LIMITED = '\n\n_Stopped here: another step would go past today’s limit._';
+const SOL_LIMITED = '\n\n_Stopped here because another step would go past today’s Sol Medium limit._';
 const msgTokens = msg => { const u = msg.usage || {}; return (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0); };
 // would another model round still fit in today's limit? Its prompt is about est tokens. Returns the answer length to
 // use, or 0 when it wouldn't fit (accounts without a daily limit always fit).
@@ -1544,16 +1580,17 @@ function pageActs(out, who, limits, closed, maxSteps, extended) {
     // after a round that ended in tool calls: run them and set up the next round. Returns true to go on, or else the
     // note to end the answer with ('' when the panel went away).
     async round(final, params, room) {
-      const prev = msgTokens(final), limited = LIMITED;
+      const prev = msgTokens(final);
       if (params.tool_choice?.type === 'none') return ''; // it was already told to finish
-      if (!room(prev + 1000)) return limited; // don't touch the page if there's no room left to say what happened
+      const before = room(prev + 1000);
+      if (!before.max) return before.note; // leave the page alone if there's no room left to say what happened
       const results = await this.run(final.content);
       if (closed()) { this.cut = true; return ''; }
       // the results' text at 3 characters a token, and each image at what it costs, not at the length of its base64
       const imgs = results.reduce((k, x) => k + x.content.filter(b => b.type === 'image').length, 0);
       const chars = JSON.stringify(results, (k, v) => k === 'data' ? '' : v).length;
-      const max = room(prev + Math.ceil(chars / 3) + imgs * ACT_SHOT_TOKENS);
-      if (!max) return limited;
+      const { max, note } = room(prev + Math.ceil(chars / 3) + imgs * ACT_SHOT_TOKENS);
+      if (!max) return note;
       params.max_tokens = max;
       // append-only: the assistant turn goes back exactly as it came (thinking blocks too), then the results
       params.messages = [...params.messages, { role: 'assistant', content: final.content,
@@ -1575,6 +1612,36 @@ app.post('/api/chat/act', limit(300, 'chat-act'), auth, trusted, actJson, (req, 
 
 // chat (streams NDJSON: {t:'id',conversationId} first | {t:'d',v:text} | {t:'s',q?} search started/query | {t:'act',...} page action,
 // {t:'note',v} a progress note between page actions and {t:'k'} keepalive (page actions) | {t:'done',...} | {t:'err',v,conversationId?})
+// The owner can follow the text shown in chat. These records are in memory and only accept the submitted
+// question, visible reply text, and general status. The request body and model/tool payloads stay in chat().
+const liveChats = new Map(), recentLiveChats = new Map();
+const LIVE_CHAT_KEEP = 30_000;
+const LIVE_CHAT_REPLY_MAX = 20_000;
+const LIVE_CHAT_STATUS = { d: 'replying', act: 'working', s: 'working', done: 'complete', err: 'error' };
+const liveReply = text => text.length <= LIVE_CHAT_REPLY_MAX ? text : '…\n' + text.slice(-LIVE_CHAT_REPLY_MAX);
+
+app.get('/api/admin/live-chats', limit(300, 'admin-live-chats'), admin, (_req, res) => {
+  const cutoff = Date.now() - LIVE_CHAT_KEEP;
+  const chats = [...Array.from(liveChats.values()).reverse(), ...Array.from(recentLiveChats.values()).reverse().filter(entry => entry.updatedAt > cutoff)]
+    .map(entry => ({
+      id: entry.id, name: entry.name, model: entry.model, question: entry.question,
+      reply: liveReply(entry.reply), status: entry.status,
+      startedAt: new Date(entry.startedAt).toISOString(), updatedAt: new Date(entry.updatedAt).toISOString(),
+    }));
+  res.json({ chats });
+});
+
+function finishLiveChat(entry, stopped) {
+  const { id } = entry;
+  liveChats.delete(id);
+  if (entry.status !== 'complete' && entry.status !== 'error') entry.status = stopped ? 'stopped' : 'error';
+  entry.reply = liveReply(entry.reply);
+  entry.updatedAt = Date.now();
+  recentLiveChats.set(id, entry);
+  if (recentLiveChats.size > 20) recentLiveChats.delete(recentLiveChats.keys().next().value);
+  setTimeout(() => recentLiveChats.delete(id), LIVE_CHAT_KEEP).unref();
+}
+
 // Accounts get one answer at a time, so a burst of parallel questions can't all slip under the daily limit.
 const answering = new Set();
 app.post('/api/chat', limit(60, 'chat'), auth, trusted, chatJson, async (req, res) => {
@@ -1583,7 +1650,10 @@ app.post('/api/chat', limit(60, 'chat'), auth, trusted, chatJson, async (req, re
     if (answering.has(id)) return res.status(429).json({ error: 'Your last question is still being answered. Try again once it finishes.' });
     answering.add(id);
   }
-  try { await chat(req, res); } finally { if (id != null) answering.delete(id); }
+  try { await chat(req, res); } finally {
+    if (id != null) answering.delete(id);
+    if (res.locals.liveChat) finishLiveChat(res.locals.liveChat, res.destroyed && !res.writableFinished);
+  }
 });
 
 // highlighted text can't open or close the tags that mark where it starts and ends
@@ -1597,8 +1667,12 @@ async function chat(req, res) {
   const b = req.body || {}, u = req.user, cfg = req.cfg;
   const prefs = prefsFor(cfg, u), limits = limitsFor(cfg, u);
   let modelKey = typeof b.model === 'string' && Object.hasOwn(MODELS, migrateModelKey(b.model)) ? migrateModelKey(b.model) : prefs.model;
-  if (u && modelKey === 'terra_medium' && !u.allowSonnet) modelKey = DEFAULT_MODEL;
+  if (u && SOL_MODEL.test(MODELS[modelKey].id) && !u.allowSol) {
+    return res.status(403).json({ modelAccessDenied: true, error: 'Sol Medium isn’t enabled for your account. Ask the owner for access.' });
+  }
+  if (modelLocked(modelKey, u)) modelKey = defaultModelFor(u);
   const m = MODELS[modelKey];
+  const sol = SOL_MODEL.test(m.id);
   if (m.openai && !OPENAI_KEY) return res.status(503).json({error:u ? 'This model is not configured yet. Ask the owner to enable OpenAI.' : 'Set OPENAI_API_KEY to use Terra and other OpenAI models.'});
   const web = (typeof b.web === 'boolean' ? b.web : prefs.web) && (!u || u.allowWeb);
   // page actions: only when the panel asks (bookmarklet v12), for accounts allowed them
@@ -1607,14 +1681,19 @@ async function chat(req, res) {
   const maxSteps = acting ? ACT_STEP_LIMIT : ACT_MAX;
 
   // accounts with a daily limit stop once today's usage reaches it (it resets at midnight in TIMEZONE)
-  const used = u?.limitKind ? await usageToday(u.id) : null;
-  const q0 = used && quota(u, used);
+  const solCapped = sol && !!u?.solLimitKind;
+  const used = u && (u.limitKind || solCapped) ? await usageToday(u.id, solCapped) : null;
+  const q0 = quota(u?.limitKind, u?.limitValue, used);
+  const sol0 = sol ? quota(u?.solLimitKind, u?.solLimitValue, used?.sol) : null;
   if (q0 && q0.left <= 0)
     return res.status(429).json({ error: 'That’s today’s limit used up. It starts fresh at midnight, so pick this up tomorrow.', quota: quotaOut(u, q0) });
+  if (sol0 && sol0.left <= 0)
+    return res.status(429).json({ error: 'You’ve used today’s Sol Medium limit. Pick another model or try again after midnight.', modelQuota: quotaOut(u, sol0) });
 
   // PostgreSQL text can't hold a NUL, and the rows are only saved once the answer is in: one in a question would lose its usage
   const str = v => String(v || '').replaceAll('\0', '');
-  const message = fenceNote(str(b.message).slice(0, 8000));
+  const question = str(b.message).slice(0, 8000);
+  const message = fenceNote(question);
   const page = b.page && typeof b.page === 'object' ? {
     url: str(b.page.url).slice(0, 2000),
     title: str(b.page.title).slice(0, 300),
@@ -1702,27 +1781,26 @@ async function chat(req, res) {
   const memory = await getMemory(uid, site);
   const system = SYSTEM + (web ? searchNote() + (m.openai ? '\nCite web sources with Markdown links in your answer.' : '') : '') + (acting ? actionsNote(maxSteps, extended) : '') + (memory
     ? `\n\nThe user saved these website instructions in their settings for ${site}. Apply them to this conversation while this website is active:\n${memory.instructions}` : '');
-  let maxTokens = limits.maxTokens;
   // the prompt's size, estimated on the high side at 3 characters a token, plus the screenshot
   const chars = system.length + userText.length + (doc ? doc.text.length : 0) +
     history.reduce((n, h) => n + h.content.length + (h.page_doc ? h.page_doc.length : 0) + (h.steps ? h.steps.length : 0), 0)
     + (acting ? ACT_TOOLS_CHARS : 0) + (extended ? JSON.stringify(PAGE_ACTION_BATCH).length : 0);
   const promptEst = Math.ceil(chars / 3) + (image ? 1600 : 0) + pdf.tokens; // and the chat's PDFs, counted when uploaded (each page action round is checked again, screenshots at ACT_SHOT_TOKENS)
-  if (q0) {
-    // Make sure the whole question fits in what's left today: the prompt and any search results, plus the answer,
-    // whose length gets capped to fit.
-    const estIn = promptEst + (web ? limits.maxSearches * SEARCH_TOKENS : 0);
-    let room;
-    if (q0.kind === 'tokens') room = q0.left - estIn;
-    else {
-      const p0 = priceFor(m.id), p = p0.long && estIn > p0.long.over ? p0.long : p0;
-      room = (q0.left - estIn * p.in / 1e6 - (web ? limits.maxSearches * SEARCH_USD : 0)) / (p.out / 1e6);
-    }
-    if (room < 256) {
-      return res.status(429).json({ quota: quotaOut(u, q0), error: 'There isn’t enough of today’s limit left for that one. ' +
-        (pdf.tokens > estIn / 2 ? pdfLimitHint(pdf, history.length > 0) : history.length ? 'Start a new chat (+ at the top), or ask something shorter.' : 'Try a shorter question, or leave out the page or web search.') });
-    }
-    maxTokens = Math.min(maxTokens, Math.floor(room));
+  const tot = { in: 0, out: 0, usd: 0, searches: 0 };
+  const searchTokens = web ? limits.maxSearches * SEARCH_TOKENS : 0;
+  const searchUsd = web ? limits.maxSearches * SEARCH_USD : 0;
+  const room = est => {
+    const overall = actRoom(q0, tot, est + searchTokens, m.id, limits.maxTokens, searchUsd);
+    if (!overall) return { max: 0, note: LIMITED };
+    return { max: actRoom(sol0, tot, est + searchTokens, m.id, overall, searchUsd), note: SOL_LIMITED };
+  };
+  const { max: maxTokens, note: limitNote } = room(promptEst);
+  if (!maxTokens) {
+    if (limitNote === SOL_LIMITED) return res.status(429).json({
+      modelQuota: quotaOut(u, sol0), error: 'There isn’t enough of today’s Sol Medium limit left for this request. Try a shorter question or pick another model.',
+    });
+    return res.status(429).json({ quota: quotaOut(u, q0), error: 'There isn’t enough of today’s limit left for that one. ' +
+      (pdf.tokens > (promptEst + searchTokens) / 2 ? pdfLimitHint(pdf, history.length > 0) : history.length ? 'Start a new chat (+ at the top), or ask something shorter.' : 'Try a shorter question, or leave out the page or web search.') });
   }
 
   if (!convId) {
@@ -1738,12 +1816,31 @@ async function chat(req, res) {
   if (extended) params.tools.push(PAGE_ACTION_BATCH);
   const api = openai;
 
+  const now = Date.now();
+  const live = ADMIN_TOKEN.length >= 16 ? {
+    id: crypto.randomUUID(), name: u?.name || 'Owner', model: m.label, question,
+    reply: '', status: 'thinking', startedAt: now, updatedAt: now,
+  } : null;
+  if (live) {
+    res.locals.liveChat = live;
+    liveChats.set(live.id, live);
+  }
+  let reply = '';
   res.writeHead(200, {
     'Content-Type': 'application/x-ndjson; charset=utf-8',
     'Cache-Control': 'no-store, no-transform',
     'X-Accel-Buffering': 'no',
   });
-  const out = o => { if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(o) + '\n'); };
+  const out = o => {
+    if (res.writableEnded || res.destroyed) return;
+    res.write(JSON.stringify(o) + '\n');
+    const status = LIVE_CHAT_STATUS[o.t];
+    if (!live || !status) return;
+    if (o.t === 'd') live.reply = reply;
+    if (o.t === 'done') live.model = o.model;
+    live.status = status;
+    live.updatedAt = Date.now();
+  };
   // the panel learns which chat this is right away, so an answer you stop still belongs to it for follow-ups
   out({ t: 'id', conversationId: convId });
 
@@ -1757,13 +1854,10 @@ async function chat(req, res) {
     const keep = setInterval(() => out({ t: 'k' }), ACT_KEEPALIVE);
     res.on('close', () => { clearInterval(keep); acts.stop(); });
   }
-  const room = est => actRoom(q0, tot, est + (web ? limits.maxSearches * SEARCH_TOKENS : 0), m.id, limits.maxTokens, web ? limits.maxSearches * SEARCH_USD : 0);
-
-  const tot = { in: 0, out: 0, usd: 0, searches: 0 };
   const sources = new Map();
   // quoted passages of the page, and where in the reply each group of them backs up what was just said
   const quotes = [], quoteIdx = new Map(), cites = [], pdfPages = []; // pdfPages[i]: the PDF pages quote i is from
-  let reply = '', final = null, failed = null, cut = null, gap = false; // gap: the next words start after page actions
+  let final = null, failed = null, cut = null, gap = false; // gap: the next words start after page actions
   const rs = m.openrouter ? { started: false, usage: null, sources: [] } : null;
   try {
     if (m.openrouter && !closed) {
@@ -1826,8 +1920,8 @@ async function chat(req, res) {
       }
       if (final.stop_reason === 'pause_turn' && ++pauses < 4) {
         // the continuation sends the whole prompt again, so it needs room in today's limit like a page-action round
-        const max = room(msgTokens(final));
-        if (!max) { reply += LIMITED; out({ t: 'd', v: LIMITED }); break; }
+        const { max, note } = room(msgTokens(final));
+        if (!max) { reply += note; out({ t: 'd', v: note }); break; }
         params.max_tokens = max;
         params.messages = [...params.messages, { role: 'assistant', content: final.content }];
         continue;
@@ -1861,17 +1955,19 @@ async function chat(req, res) {
   await pool.query(
     `INSERT INTO messages(conversation_id, role, content, had_image, input_tokens, output_tokens, model, web_searches, refused, user_id, cost_usd, incomplete, page_doc, theme, meta, steps, attachment_id)
      VALUES ($1,'user',$2,$3,0,0,NULL,0,$4,$10,0,$12,$13,$14,$15,NULL,(SELECT id FROM attachments WHERE id = $18)), ($1,'assistant',$5,false,$6,$7,$8,$9,$4,$10,$11,$12,NULL,NULL,$16,$17,NULL)`,
-    [convId, userText, !!image, refused, replyText, tot.in, tot.out, (cut || final)?.model || m.id, tot.searches, uid, tot.usd, !!failed,
+    [convId, userText, !!image, refused, replyText, tot.in, tot.out, sol ? m.id : (cut || final)?.model || m.id, tot.searches, uid, tot.usd, !!failed,
       doc ? JSON.stringify({ url: doc.url, title: doc.title, text: doc.text }) : null, prefs.theme,
       questionMeta({ doc, web }), answerMeta({ sources, quotes, cites, pdfPages, refused, end: failed ? cut : final, requested: m.id }),
       acts?.steps.length ? JSON.stringify(acts.steps) : null, pdf.cur?.id ?? null]);
   await pool.query('UPDATE conversations SET updated_at = now() WHERE id = $1', [convId]); // chat history lists it first now
   // pdf uploads: the PDF belongs to this chat from now on (one that never reached the model stays free to send again)
   if (pdf.cur) await pool.query('UPDATE attachments SET conversation_id = $1 WHERE id = $2 AND conversation_id IS NULL', [convId, pdf.cur.id]);
-  const left = used && quota(u, { tokens: used.tokens + tot.in + tot.out, usd: used.usd + tot.usd }); // the bar, after this answer
   const spentNow = q0?.kind === 'usd' ? tot.usd : tot.in + tot.out; // what this answer used, in the limit's own kind
+  const left = q0 && quota(q0.kind, q0.limit, { tokens: used.tokens + tot.in + tot.out, usd: used.usd + tot.usd });
+  const modelQuota = sol0 && quotaOut(u, quota(sol0.kind, sol0.limit, { tokens: used.sol.tokens + tot.in + tot.out, usd: used.sol.usd + tot.usd }));
+  const solStatus = sol && u ? { modelQuota } : {};
   if (failed) {
-    out({ t: 'err', v: friendly(failed, m.id, u), conversationId: convId, ...(left && { quota: quotaOut(u, left) }) }); // (a broken-off answer was billed too)
+    out({ t: 'err', v: friendly(failed, m.id, u), conversationId: convId, ...(left && { quota: quotaOut(u, left) }), ...solStatus });
     return void res.end();
   }
   out({
@@ -1881,6 +1977,7 @@ async function chat(req, res) {
     ...(cites.length && !refused && { quotes, cites, ...(pdfPages.length && { pdfPages: Array.from(quotes, (_, i) => pdfPages[i] || null) }) }),
     ...(refused && { refusal: final.stop_details?.category || null }),
     ...(left && { quota: quotaOut(u, left) }),
+    ...solStatus,
   });
   res.end();
 }
@@ -2564,6 +2661,8 @@ app.get('/api/admin/users', limit(300, 'admin'), admin, async (req, res) => {
       SELECT user_id,
         SUM(input_tokens + output_tokens) FILTER (WHERE created_at >= ${todayStartSQL.replaceAll('$2', '$1')}) AS today_tokens,
         SUM(cost_usd) FILTER (WHERE created_at >= ${todayStartSQL.replaceAll('$2', '$1')}) AS today_usd,
+        SUM(input_tokens + output_tokens) FILTER (WHERE created_at >= ${todayStartSQL.replaceAll('$2', '$1')} AND ${solUsageSQL}) AS sol_today_tokens,
+        SUM(cost_usd) FILTER (WHERE created_at >= ${todayStartSQL.replaceAll('$2', '$1')} AND ${solUsageSQL}) AS sol_today_usd,
         COUNT(*) FILTER (WHERE role = 'user' AND created_at >= ${todayStartSQL.replaceAll('$2', '$1')}) AS today_q,
         SUM(input_tokens + output_tokens) FILTER (WHERE created_at >= now() - interval '7 days') AS week_tokens,
         SUM(cost_usd) FILTER (WHERE created_at >= now() - interval '7 days') AS week_usd,
@@ -2574,7 +2673,7 @@ app.get('/api/admin/users', limit(300, 'admin'), admin, async (req, res) => {
     )
     SELECT u.*, (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id)::int AS devices,
       (SELECT ARRAY[COUNT(*), COALESCE(SUM(size), 0)] FROM attachments f WHERE f.user_id = u.id AND f.bytes IS NOT NULL) AS pdf_stored, -- pdf storage
-      t.today_tokens, t.today_usd, t.today_q, t.week_tokens, t.week_usd, t.week_q, t.total_tokens, t.total_usd, t.total_q, t.last_q,
+      t.today_tokens, t.today_usd, t.sol_today_tokens, t.sol_today_usd, t.today_q, t.week_tokens, t.week_usd, t.week_q, t.total_tokens, t.total_usd, t.total_q, t.last_q,
       (SELECT row_to_json(x) FROM (${BAN_SQL} WHERE b.id = u.ban_id) x) AS ban,
       (SELECT row_to_json(r) FROM bans r WHERE r.id = u.restrict_id) AS restriction,
       (SELECT array_agg(DISTINCT t.username ORDER BY t.username) FROM user_devices d1
@@ -2620,6 +2719,7 @@ function adminUser(x) {
     ...u, devices: x.devices ?? 0, ban: x.ban && LIVE_BAN.has(banState(x.ban)) ? adminBan(x.ban) : null,
     restriction: x.restriction && banState(x.restriction) === 'restricted' ? adminBan(x.restriction) : null, linked: x.linked || [],
     today: { tokens: +x.today_tokens || 0, usd: +x.today_usd || 0, questions: +x.today_q || 0 },
+    solToday: { tokens: +x.sol_today_tokens || 0, usd: +x.sol_today_usd || 0 },
     week: { tokens: +x.week_tokens || 0, usd: +x.week_usd || 0, questions: +x.week_q || 0 },
     total: { tokens: +x.total_tokens || 0, usd: +x.total_usd || 0, questions: +x.total_q || 0 },
     lastQuestion: x.last_q || null, pdfs: pdfStored(x.pdf_stored),
@@ -2651,6 +2751,12 @@ app.post('/api/admin/users/:id', limit(300, 'admin'), admin, async (req, res) =>
     set.limit_kind = l.kind; set.limit_value = l.value;
   }
   if (typeof b.allowSonnet === 'boolean') set.allow_sonnet = b.allowSonnet;
+  if (typeof b.allowSol === 'boolean') set.allow_sol = b.allowSol;
+  if ('solLimitKind' in b) {
+    const value = b.solLimitValue, limit = cleanDaily(b.solLimitKind, value);
+    if (!limit || limit.kind && !(Number(value) > 0)) return res.status(400).json({ error: 'Enter a positive number for the Sol daily limit.' });
+    set.sol_limit_kind = limit.kind; set.sol_limit_value = limit.value;
+  }
   if (typeof b.allowWeb === 'boolean') set.allow_web = b.allowWeb;
   if (typeof b.allowActions === 'boolean') set.allow_actions = b.allowActions;
   if (typeof b.allowPdf === 'boolean') set.allow_pdf = b.allowPdf;

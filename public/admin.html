@@ -81,6 +81,13 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:0
 main.wrap{padding-top:20px;padding-bottom:96px}
 .tabpanel{display:flex;flex-direction:column;gap:16px}
 .loaderr{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--err-tint);color:var(--text);border-radius:16px;padding:12px 16px;font-size:13.5px}
+#activityHistory,.live-list{display:flex;flex-direction:column;gap:16px}
+.live-view .sub{overflow-wrap:anywhere}
+.live-card .cardhead{align-items:flex-start}
+.live-card h3{font-size:15px;margin:0 0 3px;overflow-wrap:anywhere}
+.live-card h4{font-size:13px;margin:12px 0 4px;color:var(--text2)}
+.live-text{white-space:pre-wrap;overflow-wrap:anywhere;max-height:min(44vh,400px);overflow:auto;overscroll-behavior:contain;margin:0;padding:9px 11px;border-radius:12px;background:var(--panel2);font-size:14px}
+.live-question{max-height:160px}
 
 /* layout */
 .grid{display:grid;gap:16px}
@@ -276,6 +283,7 @@ details.tv summary{cursor:pointer;color:var(--muted);font-size:13px}
 .bulkuse{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 16px;flex-basis:100%;padding-top:6px}
 .bulkuse>div{display:flex;align-items:center;gap:6px}
 .bulkuse .bl{font-size:13px;color:var(--text2);min-width:92px}
+.bulkuse .sub{grid-column:1/-1;margin:0}
 .field{margin-top:12px}
 .field>label:not(.ck),.field>.fl{display:block;font-size:13px;font-weight:600;color:var(--text2);margin-bottom:6px}
 .inl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -580,9 +588,11 @@ details.tv summary{cursor:pointer;color:var(--muted);font-size:13px}
       <span class="msg" id="bulkMsg"></span>
       <div class="bulkuse" id="bulkUse" hidden>
         <div><span class="bl">Terra Medium</span><button class="btn ghost sm" type="button" data-b="sonnet-on" data-l="Allow Terra Medium">Allow</button><button class="btn ghost sm" type="button" data-b="sonnet-off" data-l="No Terra Medium">Take away</button></div>
+        <div><span class="bl">GPT-6.1 Sol Medium</span><button class="btn ghost sm" type="button" data-b="sol-on" data-l="Allow GPT-6.1 Sol Medium" aria-label="Allow GPT-6.1 Sol Medium">Allow</button><button class="btn ghost sm" type="button" data-b="sol-off" data-l="Take away GPT-6.1 Sol Medium" aria-label="Take away GPT-6.1 Sol Medium">Take away</button></div>
         <div><span class="bl">Web search</span><button class="btn ghost sm" type="button" data-b="web-on" data-l="Allow web search">Allow</button><button class="btn ghost sm" type="button" data-b="web-off" data-l="No web search">Take away</button></div>
         <div><span class="bl">PDF uploads</span><button class="btn ghost sm" type="button" data-b="pdf-on" data-l="Allow PDF uploads">Allow</button><button class="btn ghost sm" type="button" data-b="pdf-off" data-l="No PDF uploads">Take away</button></div>
         <div><span class="bl">Page actions</span><button class="btn ghost sm" type="button" data-b="actions-on" data-l="Allow page actions">Allow</button><button class="btn ghost sm" type="button" data-b="actions-off" data-l="No page actions">Take away</button></div>
+        <p class="sub">Open a person’s account to set their separate Sol daily limit.</p>
       </div>
       <div class="bulklimit" id="bulkLimit" hidden>
         <div class="seg" id="bKind" role="group" aria-label="Kind of daily limit"><button type="button" data-k="tokens" class="on">Tokens</button><button type="button" data-k="usd">Dollars</button><button type="button" data-k="none">No limit</button></div>
@@ -625,6 +635,11 @@ details.tv summary{cursor:pointer;color:var(--muted);font-size:13px}
 
   <!-- ===== activity ===== -->
   <section class="tabpanel" id="t-activity" role="tabpanel" aria-label="Activity" hidden>
+    <div class="filters"><div class="seg" id="activityView" role="group" aria-label="Activity view">
+      <button type="button" data-v="history" class="on" aria-controls="activityHistory">History</button>
+      <button type="button" data-v="live" aria-controls="activityLive">Live chats</button>
+    </div></div>
+    <section id="activityHistory" aria-label="Chat history">
     <div class="filters">
       <div class="seg" id="aRange" role="group" aria-label="Date range">
         <button type="button" data-d="1">Today</button><button type="button" data-d="7">7 days</button><button type="button" data-d="30" class="on">30 days</button><button type="button" data-d="90">90 days</button><button type="button" data-d="3650">All</button>
@@ -643,6 +658,12 @@ details.tv summary{cursor:pointer;color:var(--muted);font-size:13px}
       <div class="tablewrap fade"><table class="dt" id="actTbl"></table></div>
       <div class="more"><span class="sub" id="actCount"></span><button class="btn ghost sm" id="actMore" type="button" hidden>Load 50 more</button></div>
     </div>
+    </section>
+    <section class="live-view" id="activityLive" aria-labelledby="liveTitle" hidden>
+      <div class="cardhead"><h2 id="liveTitle">Live chats</h2><span class="sub">Questions and answers as they happen</span></div>
+      <p class="sub" id="liveNotice" role="status">Loading live chats…</p>
+      <div class="live-list" id="liveChats"></div>
+    </section>
   </section>
 
   <!-- ===== devices ===== -->
@@ -936,6 +957,7 @@ function fillWho() {
 const TABS = ['overview', 'people', 'activity', 'devices', 'settings'];
 function showTab(t) {
   if (!TABS.includes(t)) t = 'overview';
+  if (t !== 'activity' && S.tab === 'activity') stopLiveChats(true);
   S.tab = t;
   $$('.tab').forEach(b => { const on = b.dataset.tab === t; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
   $$('.tabpanel').forEach(p => { p.hidden = p.id !== 't-' + t || !started; });
@@ -946,6 +968,7 @@ function showTab(t) {
 async function loadTab(t) {
   if (t === 'overview') await loadOverview();
   else if (t === 'people') { renderPeople(); await loadAnn(); }
+  else if (t === 'activity' && live.shown) return pollLiveChats();
   else if (t === 'activity') await loadActivity(true);
   else if (t === 'devices') await loadDevices();
   else if (t === 'settings') renderSettings();
@@ -978,6 +1001,109 @@ function startTimers() {
   timers.push(setInterval(() => { if (document.visibilityState === 'visible' && !busy()) refreshNow(); }, 30_000));
 }
 function stopTimers() { timers.forEach(clearInterval); timers = []; }
+
+// ================= live chats =================
+const live = { shown: false, request: null, timer: 0, cards: new Map() };
+const liveVisible = () => started && !!tok && S.tab === 'activity' && live.shown && document.visibilityState === 'visible';
+const liveStatuses = {
+  thinking: ['Thinking', 'mute'], working: ['Using tools', 'owner'], replying: ['Replying', 'owner'],
+  complete: ['Complete', 'ok'], stopped: ['Stopped', 'warn'], error: ['Error', 'err'],
+};
+function setLiveNotice(text) {
+  const notice = $('#liveNotice');
+  if (notice.textContent !== text) notice.textContent = text;
+  notice.hidden = !text;
+}
+function stopLiveChats(clear = false) {
+  clearTimeout(live.timer);
+  live.request?.abort();
+  live.request = null;
+  if (clear) {
+    live.cards.clear();
+    $('#liveChats').replaceChildren();
+    setLiveNotice('Loading live chats…');
+  }
+}
+function setActivityView(showLive) {
+  live.shown = showLive;
+  setSeg($('#activityView'), 'v', showLive ? 'live' : 'history');
+  $('#activityHistory').hidden = showLive;
+  $('#activityLive').hidden = !showLive;
+  if (!showLive) stopLiveChats(true);
+}
+onSeg($('#activityView'), 'v', view => {
+  if (live.shown === (view === 'live')) return;
+  setActivityView(view === 'live');
+  loadErr('activity');
+  tryLoad('activity', loadTab('activity'));
+});
+document.addEventListener('visibilitychange', () => {
+  if (liveVisible()) void pollLiveChats();
+  else stopLiveChats();
+});
+async function pollLiveChats() {
+  clearTimeout(live.timer);
+  if (!liveVisible() || live.request) return;
+  const controller = new AbortController();
+  live.request = controller;
+  try {
+    const result = await api('/api/admin/live-chats', { signal: controller.signal });
+    if (live.request !== controller || !liveVisible()) return;
+    renderLiveChats(Array.isArray(result.chats) ? result.chats : []);
+    stamp(true);
+  } catch {
+    if (live.request === controller && liveVisible()) setLiveNotice('Couldn’t refresh live chats. Trying again…');
+  } finally {
+    if (live.request === controller) {
+      live.request = null;
+      if (liveVisible()) live.timer = setTimeout(pollLiveChats, 2000);
+    }
+  }
+}
+function liveCard() {
+  const root = mk('article', 'card live-card'), header = mk('div', 'cardhead'), who = mk('div');
+  const name = mk('h3'), meta = mk('div', 'sub'), status = chip('', 'mute');
+  status.setAttribute('role', 'status');
+  const question = mk('p', 'live-text live-question'), answer = mk('div'), reply = mk('p', 'live-text live-reply');
+  for (const [text, label] of [[question, 'Question'], [reply, 'Answer']]) {
+    text.tabIndex = 0;
+    text.setAttribute('role', 'region');
+    text.setAttribute('aria-label', label);
+  }
+  who.append(name, meta); header.append(who, status);
+  answer.append(mk('h4', '', 'Answer'), reply);
+  root.append(header, mk('h4', '', 'Question'), question, answer);
+  return { root, name, meta, status, question, answer, reply };
+}
+function renderLiveChats(chats) {
+  const list = $('#liveChats'), ids = new Set();
+  for (const chat of chats) {
+    if (chat?.id == null || ids.has(chat.id)) continue;
+    const at = ids.size;
+    ids.add(chat.id);
+    const card = live.cards.get(chat.id) || liveCard();
+    live.cards.set(chat.id, card);
+    const [label, color] = Object.hasOwn(liveStatuses, chat.status) ? liveStatuses[chat.status] : ['In progress', 'mute'];
+    const startedAt = Date.parse(chat.startedAt), updatedAt = Date.parse(chat.updatedAt);
+    const meta = [chat.model, Number.isFinite(startedAt) && `Started ${when(startedAt)}`].filter(Boolean).join(' · ');
+    card.meta.title = Number.isFinite(updatedAt) ? `Updated ${fullFmt.format(updatedAt)}` : '';
+    for (const [field, text] of [[card.name, chat.name || 'Someone'], [card.meta, meta], [card.status, label], [card.question, chat.question || '(No written question)']]) {
+      if (field.textContent !== text) field.textContent = text;
+    }
+    card.status.className = 'chip ' + color;
+    const previous = card.reply.textContent, reply = chat.reply || '';
+    if (previous !== reply) {
+      const end = previous && card.reply.scrollHeight - card.reply.clientHeight - card.reply.scrollTop < 4;
+      if (previous && reply.startsWith(previous)) card.reply.firstChild.appendData(reply.slice(previous.length));
+      else card.reply.textContent = reply;
+      if (end) card.reply.scrollTop = card.reply.scrollHeight;
+    }
+    card.answer.hidden = !reply;
+    if (list.children[at] !== card.root) list.insertBefore(card.root, list.children[at] || null);
+  }
+  for (const [id, card] of live.cards) if (!ids.has(id)) { card.root.remove(); live.cards.delete(id); }
+  setLiveNotice(ids.size ? '' : 'No chats are active right now.');
+}
 
 // ================= overview =================
 const ov = { days: 30, who: 'all', unit: 'usd', data: null, series: [], by: 'day' };
@@ -1274,6 +1400,7 @@ function drawHeat() {
 }
 new ResizeObserver(() => { if (ov.series.length && S.tab === 'overview') drawUsage(); if (ov.data && S.tab === 'overview') drawHeat(); }).observe($('#chart'));
 function goActivity(f) {
+  setActivityView(false);
   Object.assign(act, { days: ov.days, who: ov.who, model: '', flag: '', q: '' }, f);
   syncActFilters();
   showTab('activity');
@@ -1310,7 +1437,7 @@ const statusChip = u => u.ban ? banChip(u.ban) : u.status === 'blocked' ? chip('
   : u.restriction ? banChip(u.restriction) : chip('Active', 'ok');
 // what an account works with right now: its own settings with the restriction in force on top, as the server applies it
 function eff(u) {
-  const l = u.restriction?.limits || {}, e = { limitKind: u.limitKind, limitValue: u.limitValue, allowSonnet: u.allowSonnet, allowWeb: u.allowWeb, allowPdf: u.allowPdf, allowActions: u.allowActions };
+  const l = u.restriction?.limits || {}, e = { limitKind: u.limitKind, limitValue: u.limitValue, allowSonnet: u.allowSonnet, allowSol: u.allowSol, allowWeb: u.allowWeb, allowPdf: u.allowPdf, allowActions: u.allowActions };
   if (l.noSonnet) e.allowSonnet = false;
   if (l.noWeb) e.allowWeb = false;
   if (l.noPdf) e.allowPdf = false;
@@ -1510,12 +1637,12 @@ const PCOLS = [
   { key: 'q7', label: 'Questions, 7 days', num: 1, v: u => u.week.questions },
   { key: 'c7', label: 'Cost, 7 days', num: 1, v: u => u.week.usd },
   { key: 'ct', label: 'Cost, all time', num: 1, v: u => u.total.usd },
-  { key: 'access', label: 'Can use', v: u => { const e = eff(u); return (e.allowSonnet ? 8 : 0) + (e.allowWeb ? 4 : 0) + (e.allowPdf ? 2 : 0) + (e.allowActions ? 1 : 0); } },
+  { key: 'access', label: 'Can use', v: u => { const e = eff(u); return (e.allowSol ? 16 : 0) + (e.allowSonnet ? 8 : 0) + (e.allowWeb ? 4 : 0) + (e.allowPdf ? 2 : 0) + (e.allowActions ? 1 : 0); } },
   { key: 'dev', label: 'Devices', num: 1, v: u => u.devices },
   { key: 'last', label: 'Last active', v: u => u.lastSeen ? +new Date(u.lastSeen) : 0 },
   { key: 'joined', label: 'Joined', v: u => +new Date(u.createdAt) },
 ];
-const accessText = u => (u.allowSonnet ? 'Terra Medium' : 'Light only') + (u.allowWeb ? ', web' : '') + (u.allowPdf ? ', PDF' : '') + (u.allowActions ? ', actions' : '');
+const accessText = u => [u.allowSonnet && 'Terra Medium', u.allowSol && 'Sol Medium', !u.allowSonnet && !u.allowSol && 'Light only', u.allowWeb && 'web', u.allowPdf && 'PDF', u.allowActions && 'actions'].filter(Boolean).join(', ');
 // marks a value a restriction is overriding; their own setting comes back when it ends
 function rTag(u, own) { const t = mk('span', 'tag warn', 'restricted'); t.title = `Restricted until ${fullFmt.format(new Date(u.restriction.endsAt))}. Their own setting: ${own}`; return t; }
 function todayCell(u) {
@@ -1679,7 +1806,14 @@ $('#bulk').addEventListener('click', async e => {
     if (a === 'limit' && !box.hidden) $('#bValue').focus();
     return;
   }
-  const bodies = { 'sonnet-on': { allowSonnet: true }, 'sonnet-off': { allowSonnet: false }, 'web-on': { allowWeb: true }, 'web-off': { allowWeb: false }, 'pdf-on': { allowPdf: true }, 'pdf-off': { allowPdf: false }, 'actions-on': { allowActions: true }, 'actions-off': { allowActions: false }, signout: { signout: true }, block: { status: 'blocked' }, unblock: { status: 'trusted' } };
+  const bodies = {
+    'sonnet-on': { allowSonnet: true }, 'sonnet-off': { allowSonnet: false },
+    'sol-on': { allowSol: true }, 'sol-off': { allowSol: false },
+    'web-on': { allowWeb: true }, 'web-off': { allowWeb: false },
+    'pdf-on': { allowPdf: true }, 'pdf-off': { allowPdf: false },
+    'actions-on': { allowActions: true }, 'actions-off': { allowActions: false },
+    signout: { signout: true }, block: { status: 'blocked' }, unblock: { status: 'trusted' },
+  };
   if (a === 'block' && !await ask({ title: `Turn off ${plural(ppl.sel.size, 'person', 'people')}?`, yes: 'Turn off', danger: true,
     body: 'They’re signed out right away and can’t use pagebot until you turn them back on. They’re told the account has been turned off, with no reason.' })) return;
   await bulk(bodies[a], b.dataset.l || b.textContent);
@@ -1761,6 +1895,12 @@ function renderDrawer() {
     ll.append(meter(f), `${pctText(f)} of today’s ${limitText(e.limitKind, e.limitValue)}` + (u.restriction?.limits?.limitKind ? ' (while restricted)' : ''));
     nums.appendChild(ll);
   }
+  if (u?.solToday && (u.allowSol || u.solToday.tokens || u.solToday.usd)) {
+    const { tokens, usd } = u.solToday;
+    const amount = u.solLimitKind === 'usd' ? cost(usd) : `${short(tokens)} tokens`;
+    const detail = u.solLimitKind ? `${amount} of ${limitText(u.solLimitKind, u.solLimitValue)}` : `${short(tokens)} tokens · ${cost(usd)}`;
+    nums.appendChild(mk('p', 'sub', `Sol Medium today · ${detail}`));
+  }
   if (st.pdfs?.count) { // pdf storage: what they keep stored, against what they may keep
     const mb = n => `${(n / 1048576).toFixed(n < 1048576 ? 2 : 1).replace(/\.0$/, '')} MB`;
     nums.appendChild(mk('p', 'sub', `${plural(st.pdfs.count, 'PDF')} saved, using ${mb(st.pdfs.bytes)} of their ${mb(S.users.pdfCap)}`));
@@ -1818,34 +1958,51 @@ function renderDrawer() {
 }
 function editor(u) {
   const ed = mk('div');
-  let kind = u.limitKind || 'none';
-  const inl = mk('div', 'inl'), seg = segBox('Kind of daily limit'), input = mk('input'), unitL = mk('span', 'unit');
-  input.type = 'number'; input.min = '0'; input.step = 'any'; input.setAttribute('aria-label', 'Daily limit'); input.value = u.limitValue ?? '';
-  const setKind = k => {
-    kind = k; setSeg(seg, 'k', k); input.hidden = k === 'none';
-    unitL.textContent = k === 'usd' ? 'dollars a day (estimated)' : k === 'tokens' ? 'tokens a day' : 'they can use as much as they like';
-    if (k !== 'none' && (u.limitKind !== k || input.value === '')) input.value = k === u.limitKind ? u.limitValue : k === 'usd' ? 0.5 : 100000;
+  const limitInput = (name, group, initialKind, initialValue, unlimited) => {
+    let kind = initialKind || 'none';
+    const row = mk('div', 'inl'), seg = segBox(group), input = mk('input'), unit = mk('span', 'unit');
+    input.type = 'number'; input.min = '0'; input.step = 'any'; input.setAttribute('aria-label', name); input.value = initialValue ?? '';
+    const setKind = k => {
+      kind = k; setSeg(seg, 'k', k); input.hidden = k === 'none';
+      unit.textContent = k === 'usd' ? 'dollars a day (estimated)' : k === 'tokens' ? 'tokens a day' : unlimited;
+      if (k !== 'none' && (initialKind !== k || input.value === '')) input.value = k === initialKind ? initialValue : k === 'usd' ? 0.5 : 100000;
+    };
+    for (const [k, label] of [['tokens', 'Tokens'], ['usd', 'Dollars'], ['none', 'No limit']]) { const b = button(label); b.dataset.k = k; b.onclick = () => setKind(k); seg.appendChild(b); }
+    row.append(seg, input, unit); setKind(kind);
+    return { row, input, get kind() { return kind; } };
   };
-  for (const [k, label] of [['tokens', 'Tokens'], ['usd', 'Dollars'], ['none', 'No limit']]) { const b = button(label); b.dataset.k = k; b.onclick = () => setKind(k); seg.appendChild(b); }
-  inl.append(seg, input, unitL); setKind(kind);
+  const overall = limitInput('Daily limit', 'Kind of daily limit', u.limitKind, u.limitValue, 'they can use as much as they like');
   const f2 = mk('div', 'field'); f2.appendChild(mk('span', 'fl', 'Can use'));
   const cb = (label, on) => { const l = mk('label', 'ck'), c = mk('input'); c.type = 'checkbox'; c.checked = on; l.append(c, label); return [l, c]; };
   const [ls, cs] = cb('Terra Medium', u.allowSonnet), [lw, cw] = cb('Web search', u.allowWeb), [lpd, cpd] = cb('PDF uploads', u.allowPdf), [la, ca] = cb('Page actions', u.allowActions);
-  f2.append(ls, lw, lpd, la);
+  const [solLabel, allowSol] = cb('GPT-6.1 Sol Medium', !!u.allowSol);
+  f2.append(ls, solLabel, lw, lpd, la);
+  const sol = limitInput('Sol daily limit', 'Kind of Sol daily limit', u.solLimitKind, u.solLimitValue, 'no separate cap');
+  const solField = mk('div', 'field');
+  solField.append(mk('span', 'fl', 'Sol daily limit'), sol.row, mk('p', 'sub', 'Sol usage also counts toward the account’s overall daily limit.'));
+  solField.hidden = !allowSol.checked;
+  allowSol.onchange = () => { solField.hidden = !allowSol.checked; };
   const f3 = mk('div', 'field'), nl = mk('label', '', 'Private note (only you see it)'), note = mk('input');
   note.maxLength = 300; note.value = u.adminNote; note.placeholder = 'e.g. Sam from class'; note.style.width = '100%';
   f3.append(nl, note);
   const save = button('Save', 'btn'), msg = mk('div', 'msg'), row = mk('div', 'btns'); row.style.marginTop = '14px'; row.append(save);
   save.onclick = async () => {
-    const v = +input.value;
-    if (kind !== 'none' && !(v > 0)) return say(msg, false, 'Enter a number above zero.');
-    try { await send('/api/admin/users/' + u.id, { limitKind: kind, limitValue: v, allowSonnet: cs.checked, allowWeb: cw.checked, allowPdf: cpd.checked, allowActions: ca.checked, adminNote: note.value }); await loadUsers(); renderPeople(); renderDrawer(); say($('#dwFlash') || msg, true, 'Saved.'); }
+    const v = +overall.input.value, solValue = +sol.input.value;
+    if (overall.kind !== 'none' && !(v > 0)) return say(msg, false, 'Enter a number above zero.');
+    if (allowSol.checked && sol.kind !== 'none' && !(solValue > 0)) {
+      sol.input.focus();
+      return say(msg, false, 'Enter a number above zero for the Sol daily limit.');
+    }
+    const patch = { limitKind: overall.kind, limitValue: v, allowSonnet: cs.checked, allowSol: allowSol.checked,
+      ...(allowSol.checked && { solLimitKind: sol.kind, solLimitValue: sol.kind === 'none' ? null : solValue }),
+      allowWeb: cw.checked, allowPdf: cpd.checked, allowActions: ca.checked, adminNote: note.value };
+    try { await send('/api/admin/users/' + u.id, patch); await loadUsers(); renderPeople(); renderDrawer(); say($('#dwFlash') || msg, true, 'Saved.'); }
     catch (err) { say(msg, false, err.message); }
   };
-  [input, note].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } }));
+  [overall.input, sol.input, note].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } }));
   msg.id = 'dwFlash';
   if (u.restriction) { const r = mk('p', 'sub', `Restricted until ${fullFmt.format(new Date(u.restriction.endsAt))} (${lostText(u.restriction.limits)}). These are their own settings, which come back when it ends.`); r.style.margin = '0 0 10px'; ed.appendChild(r); }
-  ed.append(inl, f2, f3, row, msg);
+  ed.append(overall.row, f2, solField, f3, row, msg);
   return ed;
 }
 function accountBox(u) {
@@ -2252,6 +2409,7 @@ async function start() {
 }
 function lockOut(msg) {
   started = false; ss.set('pb_admin', null); tok = null; stopTimers(); closeDrawer();
+  setActivityView(false);
   $('#app').hidden = true; $('#unlock').hidden = false; $('#unlockMsg').textContent = msg || '';
 }
 $('#unlock').addEventListener('submit', async e => {
